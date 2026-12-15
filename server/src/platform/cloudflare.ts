@@ -3,6 +3,7 @@
  * to static assets via context.next().
  */
 import { createApp } from "../app";
+import { rewriteWellKnown } from "../a2a/server";
 import { createNeonDatabase } from "../db/client";
 import { newVariant } from "quickjs-emscripten-core";
 import wasmfileVariant from "@jitl/quickjs-wasmfile-release-sync";
@@ -50,8 +51,9 @@ const app = createApp({
 
 export async function handlePages(context: PagesContext): Promise<Response> {
   const url = new URL(context.request.url);
-  if (url.pathname !== "/api" && !url.pathname.startsWith("/api/")) return context.next();
-  return app.fetch(context.request, context.env, {
+  const request = rewriteWellKnown(context.request); // the A2A Agent Card
+  if (request === context.request && url.pathname !== "/api" && !url.pathname.startsWith("/api/")) return context.next();
+  return app.fetch(request, context.env, {
     waitUntil: (p: Promise<unknown>) => context.waitUntil(p),
     passThroughOnException: () => context.passThroughOnException(),
     props: {},

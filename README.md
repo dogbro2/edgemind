@@ -91,7 +91,8 @@ EdgeMind 是一個**單人自用、自架、Serverless** 的 AI Agent 工作台�
 - **任務分發**：手動派發或由 Agent 以 `agent_delegate` 互相派工，支援相依任務、優先序、每個 Agent 的同時執行數；整批完成後結果自動回報給發起的對話。
 - **群組對話**：@點名、輪流或主持人模式，Agent 之間可互相 @ 接手，每輪發言上限防止無限循環。
 - **批准收件匣**：所有 Agent 的待批准工具呼叫與提問集中處理。
-- **遠端 Agent**：透過 Agent API（Bearer token，設定 → Agent API）把另一個 EdgeMind 部署納入同一個主控臺管理。見 [docs/console.md](docs/console.md)。
+- **遠端 Agent（A2A）**：用開放標準 A2A 協定（1.0／0.3）接入任何 A2A agent，包括另一個 EdgeMind 部署。見 [docs/console.md](docs/console.md)。
+- **A2A 伺服器**：設定 → A2A 開啟後，這個部署本身就是一個標準 A2A agent，任何 A2A 用戶端都能派任務給它。見 [docs/a2a.md](docs/a2a.md)。
 
 ### 排程、用量與其他
 

@@ -2,7 +2,10 @@
 
 ## 未發布
 
-- **主控臺第二階段：遠端 Agent**：新增 Agent API（`/api/agent-api/v1`：info、runs、run 狀態、停止、approvals、批准／回答），以 `Authorization: Bearer em_…` 認證，token 在 設定 → Agent API 產生、只存 SHA-256、可撤銷；API 只能存取自己開啟的對話（`conversations.origin = 'agent-api'`）。主控臺可新增「遠端」Agent（網址＋token，儲存前驗證；token 以 AES-256-GCM 加密、備份時重新加密），遠端 Agent 可接任務、相依任務、加入群組（接續同一個遠端對話），遠端的待批准項目出現在批准收件匣並可代為批准（`POST /api/console/remote-approvals`）。migration `0012`（`api_tokens`、`agents.remote_*`、`agent_tasks.remote_*`）。
+- **主控臺第二階段：遠端 Agent（A2A）**：遠端 Agent 改用開放標準 A2A（Agent2Agent）協定，任何支援 A2A 1.0 或 0.3 的 agent 都能接入，不限 EdgeMind。
+  - **A2A 伺服器**（設定 → A2A，預設關閉）：公開 `/.well-known/agent-card.json`；JSON-RPC `POST /api/a2a`（1.0：`SendMessage`、`GetTask`、`ListTasks`、`CancelTask`；0.3：`message/send`、`tasks/get`、`tasks/cancel`）與 HTTP+JSON `/api/a2a/rest`（1.0）。task 對應一次執行、contextId 對應對話、每個專案是一個 skill；工具批准與 ask_user 以 `TASK_STATE_INPUT_REQUIRED` 交給用戶端，用同一個 task 的訊息回覆（文字或 approvals 擴充的結構化資料）。`Authorization: Bearer em_…`，token 只存 SHA-256、可撤銷，只看得到 A2A 開啟的對話。串流、推送通知、擴充卡片依規格回錯誤。Netlify、Cloudflare Pages、Vercel、Node 都已轉送 well-known 路徑。見 docs/a2a.md。
+  - **A2A 用戶端**：主控臺的遠端 Agent 讀 Agent Card，依卡片順序選第一個支援的介面（JSON-RPC／HTTP+JSON × 1.0／0.3），依 `securitySchemes` 用 Bearer、API Key 或 OAuth access token；儲存前以無副作用的 `GetTask` 驗證。任務以 `SendMessage`（立即回傳）＋ `GetTask` 輪詢，群組成員沿用同一個 contextId，input-required 進批准收件匣（EdgeMind 對方顯示成工具批准，其他 agent 顯示成提問）。新增 `POST /api/console/a2a/discover`。
+  - 憑證以 AES-256-GCM 加密、備份時重新加密。migration `0012`（`api_tokens`、`agents.remote_*`、`agent_tasks.remote_*`）、`0013`（`agents.a2a_card`、`a2a_interface`、`remote_auth`、`a2a_skill`）。
 
 - **主控臺（多 Agent，第一階段：同一部署）**：新增 `/console` 頁面與 `agents`、`agent_tasks`、`group_chats`、`group_messages`、`group_sessions`、`group_turns` 資料表（migration `0011`）。Agent 綁定專案；任務在背景以該 Agent 的專案設定執行，支援相依任務（前置結果自動帶入）、優先序、同時執行數、取消／重試；新工具 `agent_list`、`agent_delegate`、`agent_tasks`（只在有啟用的 Agent 時提供），派工最多 3 層，整批完成後以「【主控臺回報】」新回合回報給發起的對話。群組對話支援 @點名／輪流／主持人模式、Agent 互相 @ 接手、`PASS`、每輪發言上限與停止；各 Agent 的群組執行緒不列入對話清單（`conversations.origin`）。總覽提供 Agent 狀態卡片、今日花費、最近活動與跨對話的批准收件匣。推進方式：run 結束時、排程 tick、頁面輪詢；以租約避免重複。備份包含主控臺資料。見 docs/console.md。
 

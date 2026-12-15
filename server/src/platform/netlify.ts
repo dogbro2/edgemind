@@ -8,6 +8,7 @@ import { ENV_KEYS, OPTIONAL_ENV_KEYS } from "../env";
 import type { Platform } from "../context";
 import { useNodeQuickJS } from "../sandbox/quickjs-node";
 import { cronInternalToken } from "../routes/schedules";
+import { rewriteWellKnown } from "../a2a/server";
 
 useNodeQuickJS();
 
@@ -78,7 +79,7 @@ export async function handleNetlifyBackground(req: Request, context: NetlifyCont
 export async function handleNetlify(req: Request, context: NetlifyContext): Promise<Response> {
   envObj ??= readEnv(); // stable object identity -> env validation cached per instance
   const waitUntil = context?.waitUntil?.bind(context) ?? ((p: Promise<unknown>) => void p.catch(() => {}));
-  return app.fetch(req, envObj, { waitUntil, passThroughOnException() {}, props: {} } as never);
+  return app.fetch(rewriteWellKnown(req), envObj, { waitUntil, passThroughOnException() {}, props: {} } as never);
 }
 
 /**

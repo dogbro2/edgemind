@@ -122,7 +122,7 @@ export const EXCLUDED = [
   "sessions、login_attempts（登入狀態）",
   "runs、run_steps、tool_approvals、group_turns（執行中狀態；對話內容在 messages、group_messages）",
   "audit_logs（稽核紀錄）",
-  "api_tokens（Agent API token，只存雜湊；還原後請重新產生）",
+  "api_tokens（A2A 存取 token，只存雜湊；還原後請重新產生）",
   "kb_chunks.embedding（向量；還原後重新建立索引）",
   "mcp_servers.session_id、oauth_state（連線暫存）",
   `settings：${DEPLOYMENT_SETTINGS.join("、")}（部署專屬）`,

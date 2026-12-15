@@ -23,10 +23,14 @@ export interface AgentDTO {
   maxConcurrent: number;
   tags: string[];
   enabled: boolean;
-  /** Remote agents only. */
+  /** Remote (A2A) agents only: the URL given (Agent Card or base URL), the stored credential's preview, what the card says. */
   remoteUrl?: string | null;
   remoteTokenPreview?: string | null;
-  remoteProjectId?: string | null;
+  a2aCard?: { name: string; description: string; version: string; provider: string | null; skills: { id: string; name: string; description: string }[]; cardUrl?: string } | null;
+  a2aInterface?: { url: string; binding: "JSONRPC" | "HTTP+JSON"; version: "1.0" | "0.3"; tenant?: string } | null;
+  remoteAuthType?: "none" | "bearer" | "apiKey" | null;
+  /** Skill asked for (sent as message metadata); null = the agent's default. */
+  a2aSkill?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -113,7 +117,7 @@ export interface InboxItemDTO {
   agentId: string | null;
   /** Where the run came from: a dispatched task, a group turn, or an ordinary chat. */
   source: "task" | "group" | "chat";
-  /** Remote agents: the approval lives on the other deployment and is decided through its Agent API. */
+  /** Remote (A2A) agents: the task waits on the other agent (input-required); answered with a message on that task. */
   remote?: boolean;
 }
 

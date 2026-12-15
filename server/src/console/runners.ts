@@ -1,6 +1,6 @@
 /**
  * How the console starts and watches an agent's run. Local agents run in this deployment (ChatApi: background runs
- * in a project); remote agents (see ./remote.ts) are other EdgeMind deployments driven through their Agent API.
+ * in a project); remote agents (see ./remote.ts) are A2A agents (any implementation, another EdgeMind included).
  */
 import { and, desc, eq } from "drizzle-orm";
 import type { RunStatus } from "../../../shared/src/index";

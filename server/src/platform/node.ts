@@ -18,6 +18,7 @@ import { createPgDatabase } from "../db/node-pg";
 import { ENV_KEYS, OPTIONAL_ENV_KEYS } from "../env";
 import { useNodeQuickJS } from "../sandbox/quickjs-node";
 import { cronInternalToken } from "../routes/schedules";
+import { rewriteWellKnown, WELL_KNOWN_CARD } from "../a2a/server";
 
 export interface NodeServerOptions {
   port?: number;
@@ -58,6 +59,7 @@ export function startNodeServer(opts: NodeServerOptions = {}) {
   root.get("/healthz", (c) => c.text("ok"));
   root.all("/api", (c) => api.fetch(c.req.raw, env));
   root.all("/api/*", (c) => api.fetch(c.req.raw, env));
+  for (const p of WELL_KNOWN_CARD) root.get(p, (c) => api.fetch(rewriteWellKnown(c.req.raw), env)); // the A2A Agent Card
   if (existsSync(resolve(staticDir, "index.html"))) {
     root.use("/*", serveStatic({ root: staticDir, onFound: (path, c) => {
       if (/\/assets\//.test(path)) c.header("cache-control", "public, max-age=31536000, immutable");

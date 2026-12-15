@@ -66,6 +66,8 @@ export interface HonoEnv {
     sessionId: string;
     /** Request arrival time (ms), set by the outermost middleware: platform wall-clock caps count from here. */
     reqStart: number;
+    /** A2A server settings, loaded by its auth middleware. */
+    a2aSettings: import("./a2a/server").A2AServerSettings;
   };
 }
 

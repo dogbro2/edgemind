@@ -491,7 +491,8 @@ export const scheduledTaskRuns = pgTable("scheduled_task_runs", {
 
 /**
  * An agent the console manages. `local`: runs in this deployment as a project (its instructions, model, tools, KB,
- * memory). `remote`: another EdgeMind deployment reached through its Agent API (Bearer token, AAD `agent:{id}:token`).
+ * memory). `remote`: any agent that speaks the A2A protocol (another EdgeMind deployment included), reached through its
+ * Agent Card; its credential is stored encrypted (AAD `agent:{id}:token`).
  */
 export const agents = pgTable("agents", {
   id: id(),
@@ -499,7 +500,7 @@ export const agents = pgTable("agents", {
   /** Role shown to the other agents and the moderator ("負責寫程式", "研究員"…). */
   description: text("description").notNull().default(""),
   avatar: text("avatar").notNull().default("🤖"),
-  kind: text("kind").notNull().default("local"), // local | remote
+  kind: text("kind").notNull().default("local"), // local | remote (A2A)
   projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
   /** Extra role instructions prepended to every task / group turn (on top of the project's own instructions). */
   instructions: text("instructions").notNull().default(""),
@@ -508,11 +509,16 @@ export const agents = pgTable("agents", {
   /** Tasks of this agent running at once (dispatcher cap). */
   maxConcurrent: integer("max_concurrent").notNull().default(1),
   tags: jsonb("tags").$type<string[]>().notNull().default([]),
-  /** Remote agents: base URL of the other deployment, its Agent API token (encrypted), the project its runs go to. */
+  /** Remote agents: the URL given (base or Agent Card), its credential (encrypted), and remote_project_id (unused since A2A). */
   remoteUrl: text("remote_url"),
   remoteTokenEnc: text("remote_token_enc"),
   remoteTokenPreview: text("remote_token_preview"),
   remoteProjectId: text("remote_project_id"),
+  /** Remote (A2A) agents: the peer's Agent Card as last read, the interface chosen from it, how to authenticate, the skill to ask for. */
+  a2aCard: jsonb("a2a_card").$type<Record<string, unknown>>(),
+  a2aInterface: jsonb("a2a_interface").$type<{ url: string; binding: "JSONRPC" | "HTTP+JSON"; version: "1.0" | "0.3"; tenant?: string }>(),
+  remoteAuth: jsonb("remote_auth").$type<{ type: "none" | "bearer" | "apiKey"; name?: string; in?: "header" | "query" }>(),
+  a2aSkill: text("a2a_skill"),
   enabled: boolean("enabled").notNull().default(true),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -609,8 +615,8 @@ export const groupTurns = pgTable("group_turns", {
 }, (t) => [index("group_turns_status_idx").on(t.status), index("group_turns_group_idx").on(t.groupId)]);
 
 /**
- * Bearer tokens of this deployment's Agent API (/api/agent-api/v1), so a 主控臺 on another deployment can use this one
- * as a remote agent. Only the SHA-256 of a token is stored; it is shown once when created.
+ * Bearer tokens of this deployment's A2A server (/api/a2a), so any A2A client (another EdgeMind's 主控臺 included) can
+ * use this one as an agent. Only the SHA-256 of a token is stored; it is shown once when created.
  */
 export const apiTokens = pgTable("api_tokens", {
   id: id(),

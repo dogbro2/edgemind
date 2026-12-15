@@ -226,5 +226,15 @@ export const MIGRATIONS: { tag: string; hash: string; statements: string[] }[] =
    "ALTER TABLE \"agents\" ADD COLUMN \"remote_project_id\" text;",
    "CREATE UNIQUE INDEX \"api_tokens_hash_uq\" ON \"api_tokens\" USING btree (\"token_hash\");"
   ]
+ },
+ {
+  "tag": "0013_a2a",
+  "hash": "dcbd67255c6a6abf1ff777a5add2d4362c71f9e69c12032507f00fd8bbbc5073",
+  "statements": [
+   "ALTER TABLE \"agents\" ADD COLUMN \"a2a_card\" jsonb;",
+   "ALTER TABLE \"agents\" ADD COLUMN \"a2a_interface\" jsonb;",
+   "ALTER TABLE \"agents\" ADD COLUMN \"remote_auth\" jsonb;",
+   "ALTER TABLE \"agents\" ADD COLUMN \"a2a_skill\" text;"
+  ]
  }
 ];
