@@ -194,7 +194,16 @@ async function sanitizeClientResult(c: Ctx, raw: any): Promise<ClientToolResult>
 /** Helpers other routes (scheduler) use to start agent runs. */
 export interface ChatApi {
   /** New conversation + user message + background run, started immediately. */
-  startConversationRun(c: Ctx, args: { prompt: string; title: string; projectId: string | null; modelId: string | null; permissionMode: string | null }): Promise<{ runId: string; conversationId: string }>;
+  startConversationRun(c: Ctx, args: { prompt: string; title: string; projectId: string | null; modelId: string | null; permissionMode: string | null; origin?: string | null }): Promise<{ runId: string; conversationId: string }>;
+  /**
+   * Next user turn in an existing conversation (on its active branch) as a background run. `busy` when a run of the
+   * conversation is still executing (nothing is written then); idle leftovers (paused / waiting) are closed first.
+   */
+  startTurn(c: Ctx, args: { conversationId: string; prompt: string; modelId?: string | null }): Promise<{ runId: string; conversationId: string } | { busy: true; runId: string }>;
+  /** Decide a pending approval / answer a question of a run (the JSON response of POST /runs/:id/approvals | answers). */
+  decide(c: Ctx, runId: string, toolCallId: string, decision: ApprovalDecision, answer?: string): Promise<Response>;
+  /** Listen for runs reaching completed / failed (any request's background driver, in that request's context). */
+  onRunFinished(fn: (c: Ctx, runId: string, status: RunStatus) => Promise<void> | void): void;
 }
 
 export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
@@ -212,7 +221,13 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
     ...(deps.platform?.backgroundOnDeadline ? { backgroundOnDeadline: true } : {}),
   });
 
+  const finishListeners: ((c: Ctx, runId: string, status: RunStatus) => Promise<void> | void)[] = [];
   const agentEnv = (c: Ctx): AgentEnv => ({
+    onFinished: (runId, status) => {
+      for (const fn of finishListeners) {
+        runInBackground(c, Promise.resolve().then(() => fn(c, runId, status)).catch((e) => console.error("[edgemind] run-finished listener failed", e)));
+      }
+    },
     database: c.get("database"),
     encKey: c.get("encKey"),
     registry,
@@ -315,19 +330,25 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
     return Number.isInteger(s?.value) && (s!.value as number) >= 1 ? (s!.value as number) : DEFAULT_MAX_STEPS;
   }
 
-  /** Close idle runs of a conversation before a new turn so the branch never ends on unanswered tool calls. */
-  async function settleOpenRuns(c: Ctx, conversationId: string) {
+  /**
+   * Close idle runs of a conversation before a new turn so the branch never ends on unanswered tool calls. Returns the
+   * id of a run that is still executing (the turn must wait), else null.
+   */
+  async function closeIdleRuns(c: Ctx, conversationId: string): Promise<string | null> {
     const database = c.get("database");
     const open = await database.db.select().from(runs).where(and(eq(runs.conversationId, conversationId), inArray(runs.status, ["pending", "paused", "waiting_approval", "running", "stopping"])));
     for (const r of open) {
       const stale = Date.now() - r.updatedAt.getTime() > STALE_LEASE_MS;
       // A run whose lease expired is dead (its function was killed): close it instead of blocking the next turn.
-      if (!stale && (r.status === "running" || r.status === "stopping")) {
-        return c.json({ error: "run_active", message: "這個對話還有執行中的任務，請先停止", runId: r.id }, 409);
-      }
+      if (!stale && (r.status === "running" || r.status === "stopping")) return r.id;
       if (await transition(database, r.id, [r.status as RunStatus], { status: "stopping" })) await closeStoppedRun(database, r);
     }
     return null;
+  }
+
+  async function settleOpenRuns(c: Ctx, conversationId: string) {
+    const busy = await closeIdleRuns(c, conversationId);
+    return busy ? c.json({ error: "run_active", message: "這個對話還有執行中的任務，請先停止", runId: busy }, 409) : null;
   }
 
   app.post("/chat", async (c) => {
@@ -679,7 +700,7 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
       await ensureBuiltinSkills(new SkillStore(database, fileStore(c, deps).s3));
       if (a.permissionMode !== null && !isPermissionMode(a.permissionMode)) throw new BadInput("未知的權限模式");
       const modelId = await pickModel(c, a.modelId ?? undefined, { modelId: null, projectId: a.projectId }); // model deleted → default
-      const [conv] = await db.insert(conversations).values({ projectId: a.projectId, permissionMode: a.permissionMode, title: a.title.slice(0, 80) || "排程任務" }).returning();
+      const [conv] = await db.insert(conversations).values({ projectId: a.projectId, permissionMode: a.permissionMode, title: a.title.slice(0, 80) || "排程任務", origin: a.origin ?? null }).returning();
       const msg = await insertMessage(database, { conversationId: conv.id, parentId: null, role: "user", parts: [{ type: "text", text: a.prompt }] });
       const [run] = await db.insert(runs).values({
         conversationId: conv.id, userMessageId: msg.id, status: "pending", mode: "background", modelId,
@@ -688,6 +709,34 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
       await db.update(messages).set({ runId: run.id }).where(eq(messages.id, msg.id));
       await startBackground(c, run.id);
       return { runId: run.id, conversationId: conv.id };
+    },
+
+    async startTurn(c, a) {
+      const database = c.get("database");
+      const db = database.db;
+      const [conv] = await db.select().from(conversations).where(eq(conversations.id, a.conversationId)).limit(1);
+      if (!conv) throw new BadInput("找不到對話");
+      const busy = await closeIdleRuns(c, conv.id);
+      if (busy) return { busy: true as const, runId: busy };
+      await ensureBuiltinSkills(new SkillStore(database, fileStore(c, deps).s3));
+      const [fresh] = await db.select().from(conversations).where(eq(conversations.id, conv.id)).limit(1);
+      const modelId = await pickModel(c, a.modelId ?? undefined, fresh);
+      const msg = await insertMessage(database, { conversationId: conv.id, parentId: fresh.activeLeafId ?? null, role: "user", parts: [{ type: "text", text: a.prompt }] });
+      const [run] = await db.insert(runs).values({
+        conversationId: conv.id, userMessageId: msg.id, status: "pending", mode: "background", modelId,
+        permissionMode: fresh.permissionMode, maxSteps: await maxStepsSetting(c, undefined), checkpoint: { leafId: msg.id } satisfies Checkpoint,
+      }).returning();
+      await db.update(messages).set({ runId: run.id }).where(eq(messages.id, msg.id));
+      await startBackground(c, run.id);
+      return { runId: run.id, conversationId: conv.id };
+    },
+
+    onRunFinished(fn) {
+      finishListeners.push(fn);
+    },
+
+    decide(c, runId, toolCallId, decision, answer) {
+      return answer !== undefined ? decide(c, runId, toolCallId, "question", "allow_once", answer) : decide(c, runId, toolCallId, "approval", decision);
     },
   };
 }

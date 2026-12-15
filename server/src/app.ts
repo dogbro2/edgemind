@@ -20,6 +20,9 @@ import { mountSecrets } from "./routes/secrets";
 import { mountSchedules } from "./routes/schedules";
 import { mountUsage } from "./routes/usage";
 import { mountBackup } from "./routes/backup";
+import { mountConsole } from "./routes/console";
+import { mountAgentApi } from "./routes/agent-api";
+import { mountRemoteAgents } from "./console/remote";
 import { idleTick } from "./scheduler/hint";
 
 /** Migrations run at most once per isolate per database URL. */
@@ -139,7 +142,11 @@ export function createApp(deps: AppDeps) {
   mountMcp(app, deps);
   mountMemory(app, deps);
   mountSecrets(app);
-  mountSchedules(app, chatApi, deps);
+  mountAgentApi(app, chatApi);
+  const orchestrator = mountConsole(app, chatApi, deps, mountRemoteAgents(app, deps));
+  // Every dispatcher tick that reaches the database also advances 主控臺 tasks and group chats (safety net for runs
+  // whose completion hook was lost, and the only driver for remote agents, which have no completion callback).
+  mountSchedules(app, chatApi, deps, { onTick: (c) => orchestrator.advance(c) });
   mountUsage(app);
   mountBackup(app, deps);
 

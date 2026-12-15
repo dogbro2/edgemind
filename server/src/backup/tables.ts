@@ -96,19 +96,33 @@ export const TABLES: TableSpec[] = [
   { name: "scheduled_tasks", pk: "id", pkType: "uuid", omit: ["lease_until"], refs: [{ col: "project_id", table: "projects", kind: "setnull" }] },
   { name: "scheduled_task_runs", pk: "id", pkType: "uuid", refs: [{ col: "task_id", table: "scheduled_tasks", kind: "required" }] },
   { name: "usage_logs", pk: "id", pkType: "uuid", when: (o) => o.includeUsage },
+  // 主控臺: agents, their tasks and group chats (the group round in progress is run state, not data)
+  {
+    name: "agents", pk: "id", pkType: "uuid",
+    refs: [{ col: "project_id", table: "projects", kind: "setnull" }, { col: "model_id", table: "models", kind: "setnull" }],
+    secrets: [{ col: "remote_token_enc", aad: (r) => `agent:${r.id}:token`, preview: "remote_token_preview" }],
+  },
+  { name: "agent_tasks", pk: "id", pkType: "uuid", omit: ["lease_until"], refs: [{ col: "agent_id", table: "agents", kind: "required" }] },
+  { name: "group_chats", pk: "id", pkType: "uuid" },
+  { name: "group_messages", pk: "id", pkType: "uuid", refs: [{ col: "group_id", table: "group_chats", kind: "required" }] },
+  {
+    name: "group_sessions", pk: "id", pkType: "uuid",
+    refs: [{ col: "group_id", table: "group_chats", kind: "required" }, { col: "agent_id", table: "agents", kind: "required" }],
+  },
 ];
 
 export const TABLE_BY_NAME = new Map(TABLES.map((t) => [t.name, t]));
 
 /** Tables wiped by a replace-mode restore besides the ones above (they reference conversations and hold run state). */
-export const RUN_STATE_TABLES = ["tool_approvals", "run_steps", "runs"];
+export const RUN_STATE_TABLES = ["tool_approvals", "run_steps", "runs", "group_turns"];
 
 /** Never part of a backup. */
 export const EXCLUDED = [
   "users（密碼雜湊）",
   "sessions、login_attempts（登入狀態）",
-  "runs、run_steps、tool_approvals（執行中狀態；對話內容在 messages）",
+  "runs、run_steps、tool_approvals、group_turns（執行中狀態；對話內容在 messages、group_messages）",
   "audit_logs（稽核紀錄）",
+  "api_tokens（Agent API token，只存雜湊；還原後請重新產生）",
   "kb_chunks.embedding（向量；還原後重新建立索引）",
   "mcp_servers.session_id、oauth_state（連線暫存）",
   `settings：${DEPLOYMENT_SETTINGS.join("、")}（部署專屬）`,

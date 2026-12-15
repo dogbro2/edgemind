@@ -51,6 +51,8 @@ export interface AgentEnv {
   resolveModel?: (modelRowId: string) => Promise<ResolvedModel>;
   /** Called (fire-and-forget) when a run completes normally — auto memory extraction (M10). */
   onCompleted?: (runId: string) => void;
+  /** Called (fire-and-forget) when a run reaches completed / failed — the 主控臺 orchestrator advances on it. */
+  onFinished?: (runId: string, status: RunStatus) => void;
 }
 
 export interface SegmentBudget {
@@ -294,8 +296,11 @@ async function segmentBody(
     const [p] = await db.db.select({ t: projects.enabledTools }).from(projects).where(eq(projects.id, projectId)).limit(1);
     enabledTools = Array.isArray(p?.t) ? p.t : null;
   }
-  /** Project tool filter (`enabledTools`, null = all) + project-only tools. */
-  const toolAvailable = (t: Tool) => (!t.projectOnly || !!projectId) && (enabledTools === null || enabledTools.includes(t.name));
+  const hasAgents = registry.list().some((t) => t.needsAgents)
+    ? !!(await db.query<{ ok: boolean }>(`SELECT EXISTS (SELECT 1 FROM agents WHERE enabled) AS ok`).catch(() => [{ ok: false }]))[0]?.ok
+    : false;
+  /** Project tool filter (`enabledTools`, null = all) + project-only tools + 主控臺 tools only when agents exist. */
+  const toolAvailable = (t: Tool) => (!t.projectOnly || !!projectId) && (!t.needsAgents || hasAgents) && (enabledTools === null || enabledTools.includes(t.name));
   /** Why http_request (the only way to use vault secrets) is not usable in this run — stated in the # 密鑰 section. */
   const httpUnavailable = ((): string | null => {
     const t = registry.get("http_request");
@@ -328,6 +333,11 @@ async function segmentBody(
       } catch {
         /* never affects the run */
       }
+    }
+    try {
+      env.onFinished?.(runId, status);
+    } catch {
+      /* never affects the run */
     }
     return { status, reason };
   };

@@ -38,7 +38,12 @@ export async function writeSchedulerHint(database: Database, s3: S3, jwtSecret: 
     const [r] = await database.query<{ next: Date | string | null }>(
       "SELECT min(next_run_at) AS next FROM scheduled_tasks WHERE enabled AND next_run_at IS NOT NULL",
     );
-    const next = r?.next ? new Date(r.next).toISOString() : null;
+    let next = r?.next ? new Date(r.next).toISOString() : null;
+    // 主控臺 work in flight (queued / running tasks, an active group round): ticks must keep reaching the database.
+    const [w] = await database.query<{ busy: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM agent_tasks WHERE status IN ('queued', 'running')) OR EXISTS (SELECT 1 FROM group_turns WHERE status = 'active') AS busy`,
+    ).catch(() => [{ busy: false }]);
+    if (w?.busy) next = new Date().toISOString();
     const hint: SchedulerHint = { v: 1, nextDueAt: next, tokenMac: token ? await cronTokenMac(jwtSecret, token) : null, updatedAt: new Date().toISOString() };
     await s3.put(HINT_KEY, JSON.stringify(hint), "application/json");
   } catch (e) {
