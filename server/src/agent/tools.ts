@@ -17,6 +17,7 @@ import { codeRunTool } from "../tools/code";
 import { httpRequestTool } from "../tools/http";
 import { imageGenerateTool } from "../tools/image";
 import { subagentTool } from "../tools/subagent";
+import { agentTools } from "../tools/agents";
 import type { ResolvedModel } from "../llm";
 import type { AiBinding } from "../providers/probe";
 
@@ -61,6 +62,8 @@ export interface Tool {
   risk: RiskLevel;
   /** Only offered when the conversation belongs to a project (file_* tools). */
   projectOnly?: boolean;
+  /** Only offered when the 主控臺 has at least one enabled agent (agent_* tools). */
+  needsAgents?: boolean;
   /** Pauses the run for user input (ask_user); bypasses the permission gate. */
   interactive?: boolean;
   /**
@@ -170,5 +173,5 @@ export const getTimeTool: Tool = {
 };
 
 export function builtinRegistry(): ToolRegistry {
-  return new ToolRegistry().register(echoTool, getTimeTool, webSearchTool, webFetchTool, ...fileTools, ...memoryTools, kbSearchTool, ...skillTools, codeRunTool, httpRequestTool, imageGenerateTool, subagentTool, todoTool, askUserTool);
+  return new ToolRegistry().register(echoTool, getTimeTool, webSearchTool, webFetchTool, ...fileTools, ...memoryTools, kbSearchTool, ...skillTools, codeRunTool, httpRequestTool, imageGenerateTool, subagentTool, ...agentTools, todoTool, askUserTool);
 }

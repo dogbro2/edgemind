@@ -85,6 +85,13 @@ EdgeMind 是一個**單人自用、自架、Serverless** 的 AI Agent 工作台�
 - 遠端 MCP 伺服器：Streamable HTTP 與舊版 HTTP+SSE；認證支援無、Bearer、自訂 Header、OAuth 2.1（動態註冊、PKCE、自動更新權杖）。
 - 自動同步工具清單，個別工具可啟用／停用並調整風險等級；專案可限定可用的伺服器。
 
+### 主控臺（多 Agent）
+
+- 把多個 Agent（各綁定一個專案，沿用其指示、模型、工具、知識庫與記憶）集中管理：狀態卡片、今日花費、最近活動。
+- **任務分發**：手動派發或由 Agent 以 `agent_delegate` 互相派工，支援相依任務、優先序、每個 Agent 的同時執行數；整批完成後結果自動回報給發起的對話。
+- **群組對話**：@點名、輪流或主持人模式，Agent 之間可互相 @ 接手，每輪發言上限防止無限循環。
+- **批准收件匣**：所有 Agent 的待批准工具呼叫與提問集中處理。見 [docs/console.md](docs/console.md)。
+
 ### 排程、用量與其他
 
 - **排程任務**：一次／間隔／每日／每週／cron，支援 IANA 時區與日光節約時間；以租約領取，不會重複執行；需要批准的工具會等待你批准。
@@ -233,6 +240,7 @@ docs/                部署與設定文件
 | [docs/deploy-node.md](docs/deploy-node.md) | 常駐 Node 部署：orkestr.eu、pxxl.app、Docker、內建排程、環境變數 |
 | [docs/configuration.md](docs/configuration.md) | 網頁介面中每一項設定的說明 |
 | [docs/backup.md](docs/backup.md) | 備份與還原：內容、金鑰加密、合併／取代、檔案格式、Serverless 限制 |
+| [docs/console.md](docs/console.md) | 主控臺：Agent、任務分發與互相派工、群組對話、批准收件匣、運作方式與 API |
 | [docs/verification-checklist.md](docs/verification-checklist.md) | 部署後要逐項確認的檢查清單 |
 
 本專案採用 [MIT 授權條款](LICENSE)。

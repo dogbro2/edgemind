@@ -154,7 +154,8 @@ export function mountWorkspace(app: Hono<HonoEnv>, deps: AppDeps) {
     const archived = c.req.query("archived") ?? "0";
     const projectId = c.req.query("projectId");
     const limit = Math.min(500, Math.max(1, Number(c.req.query("limit") ?? 200) || 200));
-    const conds: SQL[] = [];
+    // An agent's private group-chat threads (主控臺) are read through the group, never listed as conversations.
+    const conds: SQL[] = [sql`${conversations.origin} IS DISTINCT FROM 'console-group'`];
     if (archived === "0") conds.push(eq(conversations.archived, false));
     else if (archived === "1") conds.push(eq(conversations.archived, true));
     if (projectId === "none") conds.push(isNull(conversations.projectId));

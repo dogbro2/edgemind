@@ -70,7 +70,7 @@ async function readToken(c: Ctx): Promise<string | null> {
   }
 }
 
-export function mountSchedules(app: Hono<HonoEnv>, chat: ChatApi, deps: AppDeps = {} as AppDeps) {
+export function mountSchedules(app: Hono<HonoEnv>, chat: ChatApi, deps: AppDeps = {} as AppDeps, hooks: { onTick?: (c: Ctx) => Promise<void> } = {}) {
   /** Keep the idle-tick hint (object storage) in step with the database: see scheduler/hint.ts. */
   const refreshHint = async (c: Ctx) => writeSchedulerHint(c.get("database"), s3For(c, deps), c.get("env").JWT_SECRET, await readToken(c));
 
@@ -252,6 +252,7 @@ export function mountSchedules(app: Hono<HonoEnv>, chat: ChatApi, deps: AppDeps 
       source = c.req.header("x-edgemind-cron-source")?.slice(0, 40) || "external";
     }
     const result = await tick(c.get("database"), startRun(c), { source });
+    if (hooks.onTick) await hooks.onTick(c).catch((e) => console.error("[edgemind] tick hook failed", e));
     await refreshHint(c);
     return c.json(result);
   });

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { AlertTriangle, Archive, ArchiveRestore, BarChart3, BookOpen, CalendarClock, ChevronDown, ChevronRight, Download, FileText, FolderInput, FolderMinus, FolderOpen, FolderPlus, LogOut, MessageSquarePlus, MoreHorizontal, Pencil, Pin, PinOff, Plus, Search, Settings, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { LayoutDashboard, AlertTriangle, Archive, ArchiveRestore, BarChart3, BookOpen, CalendarClock, ChevronDown, ChevronRight, Download, FileText, FolderInput, FolderMinus, FolderOpen, FolderPlus, LogOut, MessageSquarePlus, MoreHorizontal, Pencil, Pin, PinOff, Plus, Search, Settings, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import type { ConversationDTO, ProjectDTO, SpendStatus } from "@edgemind/shared";
 import { Button } from "@/components/ui/button";
@@ -151,6 +151,9 @@ export function Sidebar({ onLogout, onNavigate }: { onLogout(): void; onNavigate
       </div>
 
       <div className="border-t pt-2">
+        <Button asChild variant="ghost" size="sm" className="w-full justify-start">
+          <Link to="/console" onClick={onNavigate}><LayoutDashboard /> 主控臺</Link>
+        </Button>
         <Button asChild variant="ghost" size="sm" className="w-full justify-start">
           <Link to="/schedules" onClick={onNavigate}><CalendarClock /> 排程</Link>
         </Button>

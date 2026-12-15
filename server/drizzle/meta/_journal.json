@@ -78,6 +78,13 @@
       "when": 1795047185634,
       "tag": "0010_perfect_hellion",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797300998835,
+      "tag": "0011_agent_console",
+      "breakpoints": true
     }
   ]
 }
