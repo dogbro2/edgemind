@@ -90,7 +90,8 @@ EdgeMind 是一個**單人自用、自架、Serverless** 的 AI Agent 工作台�
 - 把多個 Agent（各綁定一個專案，沿用其指示、模型、工具、知識庫與記憶）集中管理：狀態卡片、今日花費、最近活動。
 - **任務分發**：手動派發或由 Agent 以 `agent_delegate` 互相派工，支援相依任務、優先序、每個 Agent 的同時執行數；整批完成後結果自動回報給發起的對話。
 - **群組對話**：@點名、輪流或主持人模式，Agent 之間可互相 @ 接手，每輪發言上限防止無限循環。
-- **批准收件匣**：所有 Agent 的待批准工具呼叫與提問集中處理。見 [docs/console.md](docs/console.md)。
+- **批准收件匣**：所有 Agent 的待批准工具呼叫與提問集中處理。
+- **遠端 Agent**：透過 Agent API（Bearer token，設定 → Agent API）把另一個 EdgeMind 部署納入同一個主控臺管理。見 [docs/console.md](docs/console.md)。
 
 ### 排程、用量與其他
 

@@ -206,9 +206,12 @@ export function mountConsole(app: Hono<HonoEnv>, chat: ChatApi, deps: AppDeps, h
     out.kind = kind;
     if (kind === "remote") {
       if (!hooks.remoteFields) throw new BadInput("這個部署不支援遠端 Agent");
-      Object.assign(out, await hooks.remoteFields(c, body, existing));
+      // (re)verify the connection only when it is created or its connection settings change, not on every toggle
+      if (!existing || body.remoteUrl !== undefined || body.remoteToken !== undefined || body.remoteProjectId !== undefined) {
+        Object.assign(out, await hooks.remoteFields(c, body, existing));
+      }
     }
-    if (body.projectId !== undefined) {
+    if (kind === "local" && body.projectId !== undefined) {
       if (body.projectId === null || body.projectId === "") out.projectId = null;
       else {
         if (!isUuid(body.projectId)) throw new BadInput("projectId 格式錯誤");
@@ -217,7 +220,7 @@ export function mountConsole(app: Hono<HonoEnv>, chat: ChatApi, deps: AppDeps, h
         out.projectId = p.id;
       }
     }
-    if (body.modelId !== undefined) {
+    if (kind === "local" && body.modelId !== undefined) {
       if (body.modelId === null || body.modelId === "") out.modelId = null;
       else {
         if (!isUuid(body.modelId)) throw new BadInput("modelId 格式錯誤");
@@ -226,7 +229,7 @@ export function mountConsole(app: Hono<HonoEnv>, chat: ChatApi, deps: AppDeps, h
         out.modelId = m.id;
       }
     }
-    if (body.permissionMode !== undefined) {
+    if (kind === "local" && body.permissionMode !== undefined) {
       if (body.permissionMode !== null && body.permissionMode !== "" && !isPermissionMode(body.permissionMode)) throw new BadInput("未知的權限模式");
       out.permissionMode = body.permissionMode || null;
     }

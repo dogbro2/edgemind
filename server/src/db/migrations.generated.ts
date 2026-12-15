@@ -212,5 +212,19 @@ export const MIGRATIONS: { tag: string; hash: string; statements: string[] }[] =
    "CREATE INDEX \"group_turns_status_idx\" ON \"group_turns\" USING btree (\"status\");",
    "CREATE INDEX \"group_turns_group_idx\" ON \"group_turns\" USING btree (\"group_id\");"
   ]
+ },
+ {
+  "tag": "0012_remote_agents",
+  "hash": "ddcce4b48d47e02a2a39c77a35f69a997595ecb468f0ce052f2f431e9cd73310",
+  "statements": [
+   "CREATE TABLE \"api_tokens\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"token_hash\" text NOT NULL,\n\t\"preview\" text NOT NULL,\n\t\"last_used_at\" timestamp with time zone,\n\t\"revoked_at\" timestamp with time zone,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+   "ALTER TABLE \"agent_tasks\" ADD COLUMN \"remote_run_id\" text;",
+   "ALTER TABLE \"agent_tasks\" ADD COLUMN \"remote_conversation_id\" text;",
+   "ALTER TABLE \"agents\" ADD COLUMN \"remote_url\" text;",
+   "ALTER TABLE \"agents\" ADD COLUMN \"remote_token_enc\" text;",
+   "ALTER TABLE \"agents\" ADD COLUMN \"remote_token_preview\" text;",
+   "ALTER TABLE \"agents\" ADD COLUMN \"remote_project_id\" text;",
+   "CREATE UNIQUE INDEX \"api_tokens_hash_uq\" ON \"api_tokens\" USING btree (\"token_hash\");"
+  ]
  }
 ];

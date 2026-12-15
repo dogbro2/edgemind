@@ -200,6 +200,8 @@ export interface ChatApi {
    * conversation is still executing (nothing is written then); idle leftovers (paused / waiting) are closed first.
    */
   startTurn(c: Ctx, args: { conversationId: string; prompt: string; modelId?: string | null }): Promise<{ runId: string; conversationId: string } | { busy: true; runId: string }>;
+  /** Decide a pending approval / answer a question of a run (the JSON response of POST /runs/:id/approvals | answers). */
+  decide(c: Ctx, runId: string, toolCallId: string, decision: ApprovalDecision, answer?: string): Promise<Response>;
   /** Listen for runs reaching completed / failed (any request's background driver, in that request's context). */
   onRunFinished(fn: (c: Ctx, runId: string, status: RunStatus) => Promise<void> | void): void;
 }
@@ -731,6 +733,10 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
 
     onRunFinished(fn) {
       finishListeners.push(fn);
+    },
+
+    decide(c, runId, toolCallId, decision, answer) {
+      return answer !== undefined ? decide(c, runId, toolCallId, "question", "allow_once", answer) : decide(c, runId, toolCallId, "approval", decision);
     },
   };
 }

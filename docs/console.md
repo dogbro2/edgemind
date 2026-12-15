@@ -42,6 +42,33 @@
 - 每位成員只會收到它上次發言後的新訊息（第一次最多最近 30 則），自己的歷史保留在它的私有執行緒中；訊息旁的「過程」連結可看它用了哪些工具。私有執行緒不會出現在側邊欄的對話清單。
 - 本輪進行中再發訊息，會改以新訊息重新排定發言（正在回覆的 Agent 會先說完）；「停止」會結束本輪並停止正在回覆的 Agent。
 
+## 遠端 Agent（跨部署）
+
+主控臺也能管理**另一個 EdgeMind 部署**上的 Agent（例如一台放在 Netlify、一台放在 VPS），用法和本機 Agent 一樣：派發任務、相依任務、加入群組、批准收件匣。
+
+1. 在**被管理的那一台**：設定 → Agent API →「產生 token」，複製 `em_…` 開頭的 token（只顯示一次，資料庫只存 SHA-256）。
+2. 在**主控臺那一台**：主控臺 → Agent → 新增 Agent → 類型選「遠端」，填對方網址（例如 `https://other.netlify.app`）、token，以及（選填）對方的專案 ID——遠端的任務會在那個專案裡執行，沿用對方的指示、模型、工具與權限。儲存時會先呼叫對方的 `/info` 驗證網址與 token。
+3. token 以 AES-256-GCM 加密存放（AAD `agent:{id}:token`），介面只顯示前後幾碼；備份時與其他密鑰一樣以備份密碼重新加密。
+
+安全範圍：Agent API 只能存取**它自己開啟的對話**（`conversations.origin = 'agent-api'`），無法讀取或插話到擁有者的其他對話；撤銷 token 立即失效。網址必須是 `https://`（本機開發可用 `http://localhost`）。
+
+遠端執行沒有完成回呼，主控臺以輪詢更新狀態：排程 tick 與開著的主控臺頁面都會推進，所以遠端任務的結束最多延遲到下一次 tick（Netlify 排程函式為每 15 分鐘，主控臺頁面開著時約數秒）。遠端的花費記在對方的用量頁，不計入這邊的 Agent 卡片。
+
+### Agent API 端點
+
+所有請求帶 `Authorization: Bearer em_…`，不需要 Cookie 或 CSRF。
+
+| 方法與路徑 | 說明 |
+|---|---|
+| `GET /api/agent-api/v1/info` | 版本與專案清單（驗證 token 用） |
+| `POST /api/agent-api/v1/runs` | `{ prompt, title?, projectId?, conversationId? }` 開新對話或接續 API 對話，背景執行；對話仍在執行時回 409 |
+| `GET /api/agent-api/v1/runs/:id` | `{ status, finalText, error, pendingApprovals }` |
+| `POST /api/agent-api/v1/runs/:id/stop` | 停止 |
+| `GET /api/agent-api/v1/approvals` | API 對話中等待批准的工具呼叫與提問 |
+| `POST /api/agent-api/v1/runs/:id/approvals` | `{ toolCallId, decision }` 或 `{ toolCallId, answer }` |
+
+Token 管理（擁有者登入後）：`GET/POST /api/settings/agent-api/tokens`、`DELETE /api/settings/agent-api/tokens/:id`。主控臺代為批准遠端項目：`POST /api/console/remote-approvals`。
+
 ## 批准與花費
 
 - 任務與群組發言都在背景執行；遇到需要批准的工具時停在「等待批准」，總覽的批准收件匣可直接「本次允許／此對話一直允許／拒絕」或回答提問，執行會自動繼續。一般對話中的待批准項目也會列出，但需要到該對話處理。
@@ -74,4 +101,4 @@ Serverless 沒有常駐程序，所以任務與群組都是資料庫裡可續跑
 
 ## 備份
 
-Agent、任務、群組、群組訊息與各 Agent 的群組執行緒對應都包含在備份中；進行中的群組輪次（`group_turns`）屬於執行狀態，不備份。
+Agent（含加密的遠端 token）、任務、群組、群組訊息與各 Agent 的群組執行緒對應都包含在備份中；進行中的群組輪次（`group_turns`）屬於執行狀態，不備份。Agent API token 只存雜湊，不備份，還原後請重新產生。

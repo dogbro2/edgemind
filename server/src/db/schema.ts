@@ -508,6 +508,11 @@ export const agents = pgTable("agents", {
   /** Tasks of this agent running at once (dispatcher cap). */
   maxConcurrent: integer("max_concurrent").notNull().default(1),
   tags: jsonb("tags").$type<string[]>().notNull().default([]),
+  /** Remote agents: base URL of the other deployment, its Agent API token (encrypted), the project its runs go to. */
+  remoteUrl: text("remote_url"),
+  remoteTokenEnc: text("remote_token_enc"),
+  remoteTokenPreview: text("remote_token_preview"),
+  remoteProjectId: text("remote_project_id"),
   enabled: boolean("enabled").notNull().default(true),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -534,6 +539,9 @@ export const agentTasks = pgTable("agent_tasks", {
   notifiedAt: timestamp("notified_at", { withTimezone: true }),
   runId: uuid("run_id"),
   conversationId: uuid("conversation_id"),
+  /** Remote agents: the run / conversation on the other deployment. */
+  remoteRunId: text("remote_run_id"),
+  remoteConversationId: text("remote_conversation_id"),
   result: text("result"),
   error: text("error"),
   leaseUntil: timestamp("lease_until", { withTimezone: true }),
@@ -599,3 +607,17 @@ export const groupTurns = pgTable("group_turns", {
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [index("group_turns_status_idx").on(t.status), index("group_turns_group_idx").on(t.groupId)]);
+
+/**
+ * Bearer tokens of this deployment's Agent API (/api/agent-api/v1), so a 主控臺 on another deployment can use this one
+ * as a remote agent. Only the SHA-256 of a token is stored; it is shown once when created.
+ */
+export const apiTokens = pgTable("api_tokens", {
+  id: id(),
+  name: text("name").notNull(),
+  tokenHash: text("token_hash").notNull(),
+  preview: text("preview").notNull(),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex("api_tokens_hash_uq").on(t.tokenHash)]);

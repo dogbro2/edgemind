@@ -2,6 +2,8 @@
 
 ## 未發布
 
+- **主控臺第二階段：遠端 Agent**：新增 Agent API（`/api/agent-api/v1`：info、runs、run 狀態、停止、approvals、批准／回答），以 `Authorization: Bearer em_…` 認證，token 在 設定 → Agent API 產生、只存 SHA-256、可撤銷；API 只能存取自己開啟的對話（`conversations.origin = 'agent-api'`）。主控臺可新增「遠端」Agent（網址＋token，儲存前驗證；token 以 AES-256-GCM 加密、備份時重新加密），遠端 Agent 可接任務、相依任務、加入群組（接續同一個遠端對話），遠端的待批准項目出現在批准收件匣並可代為批准（`POST /api/console/remote-approvals`）。migration `0012`（`api_tokens`、`agents.remote_*`、`agent_tasks.remote_*`）。
+
 - **主控臺（多 Agent，第一階段：同一部署）**：新增 `/console` 頁面與 `agents`、`agent_tasks`、`group_chats`、`group_messages`、`group_sessions`、`group_turns` 資料表（migration `0011`）。Agent 綁定專案；任務在背景以該 Agent 的專案設定執行，支援相依任務（前置結果自動帶入）、優先序、同時執行數、取消／重試；新工具 `agent_list`、`agent_delegate`、`agent_tasks`（只在有啟用的 Agent 時提供），派工最多 3 層，整批完成後以「【主控臺回報】」新回合回報給發起的對話。群組對話支援 @點名／輪流／主持人模式、Agent 互相 @ 接手、`PASS`、每輪發言上限與停止；各 Agent 的群組執行緒不列入對話清單（`conversations.origin`）。總覽提供 Agent 狀態卡片、今日花費、最近活動與跨對話的批准收件匣。推進方式：run 結束時、排程 tick、頁面輪詢；以租約避免重複。備份包含主控臺資料。見 docs/console.md。
 
 - **備份與還原**：設定新增「備份與還原」分頁。匯出一個 zip，包含 manifest（格式／App／資料庫版本）、設定、供應商與模型、專案、對話與所有訊息分支、檔案與舊版本（可排除）、知識庫文件與切塊、記憶、Skills（含資料夾）、MCP、工具權限、排程、密鑰與用量（選用），並可把所有對話另存為 Markdown。API 金鑰、密鑰、MCP 憑證、排程與 GitHub token 以使用者設定的備份密碼重新加密（PBKDF2-SHA256＋AES-256-GCM，WebCrypto），可還原到 `ENCRYPTION_KEY` 不同的部署，也可完全不包含；沒有備份密碼就不會匯出金鑰。不匯出密碼雜湊、工作階段、登入紀錄與稽核紀錄。還原先預覽筆數，可選「合併」（略過已存在的 ID）或「取代」（輸入「清除並還原」確認後先清除資料），驗證備份的資料庫版本，金鑰以目前的 `ENCRYPTION_KEY` 重新加密，檔案上傳回 S3，知識庫向量改為還原後重新建立索引。為了 Netlify／Vercel 的大小與時間限制，匯出與還原都由瀏覽器分頁進行（每頁約 2 MB，物件以預先簽章網址直連 S3，CORS 不通時改由伺服器轉送），每一步都可重試。新增 API `/api/backup/*` 與 docs/backup.md。

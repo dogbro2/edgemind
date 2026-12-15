@@ -34,7 +34,7 @@ const STATE: Record<string, { label: string; dot: string }> = {
   waiting_approval: { label: "等待批准", dot: "bg-amber-500" },
 };
 /** Remote agents (another EdgeMind deployment through its Agent API). */
-const REMOTE_ENABLED = false;
+const REMOTE_ENABLED = true;
 const TextArea = (p: React.TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea {...p} className={`w-full rounded-md border bg-background px-3 py-2 text-sm ${p.className ?? ""}`} />;
 
 /** Agents are needed by every tab: one shared loader. */
@@ -329,8 +329,8 @@ function TaskDialog({ open, onOpenChange, agents, tasks, onSaved }: { open: bool
             <NativeSelect value={agentId} onChange={(e) => setAgentId(e.target.value)} required>
               {agents.map((a) => <option key={a.id} value={a.id} disabled={!a.enabled}>{a.avatar} {a.name}{a.enabled ? "" : "（停用）"}</option>)}
             </NativeSelect></div>
-          <div className="space-y-1"><Label>標題</Label><Input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} /></div>
-          <div className="space-y-1"><Label>任務內容（需完整自足）</Label><TextArea rows={6} value={prompt} onChange={(e) => setPrompt(e.target.value)} required /></div>
+          <div className="space-y-1"><Label>標題</Label><Input aria-label="標題" value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} /></div>
+          <div className="space-y-1"><Label>任務內容（需完整自足）</Label><TextArea aria-label="任務內容" rows={6} value={prompt} onChange={(e) => setPrompt(e.target.value)} required /></div>
           {candidates.length > 0 && (
             <div className="space-y-1"><Label>等這些任務完成後再開始（結果會交給它）</Label>
               <div className="max-h-32 space-y-1 overflow-auto rounded-md border p-2 text-sm">
@@ -621,7 +621,7 @@ function AgentDialog({ open, onOpenChange, agent, onSaved }: { open: boolean; on
           <div className="space-y-1"><Label>角色描述（其他 Agent 與主持人會看到）</Label><Input value={f.description} onChange={(e) => set({ description: e.target.value })} maxLength={500} placeholder="例如：負責查資料並附來源" /></div>
           {!agent && REMOTE_ENABLED && (
             <div className="space-y-1"><Label>類型</Label>
-              <NativeSelect value={f.kind} onChange={(e) => set({ kind: e.target.value as "local" | "remote" })}>
+              <NativeSelect aria-label="類型" value={f.kind} onChange={(e) => set({ kind: e.target.value as "local" | "remote" })}>
                 <option value="local">本機（這個部署的專案）</option>
                 <option value="remote">遠端（另一個 EdgeMind 部署）</option>
               </NativeSelect></div>
