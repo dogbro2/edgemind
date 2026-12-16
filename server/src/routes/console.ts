@@ -24,7 +24,7 @@ import { mcpRisks } from "../mcp/service";
 import { S3 } from "../storage/s3";
 import { HINT_KEY } from "../scheduler/hint";
 import { consoleRunOwners, Orchestrator, type OrchestratorDeps } from "../console/orchestrator";
-import type { AgentRow, Runner } from "../console/runners";
+import { protocolOf, type AgentRow, type Runner } from "../console/runners";
 import type { ChatApi } from "./chat";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -39,11 +39,14 @@ type TaskRow = typeof agentTasks.$inferSelect;
 type GroupRow = typeof groupChats.$inferSelect;
 
 export function agentDTO(a: AgentRow): AgentDTO {
-  const r = a as AgentRow & { remoteUrl?: string | null; remoteTokenPreview?: string | null; remoteProjectId?: string | null };
   return {
     id: a.id, name: a.name, description: a.description, avatar: a.avatar, kind: a.kind as AgentDTO["kind"], projectId: a.projectId,
     instructions: a.instructions, modelId: a.modelId, permissionMode: a.permissionMode, maxConcurrent: a.maxConcurrent, tags: a.tags, enabled: a.enabled,
-    ...(a.kind === "remote" ? { remoteUrl: r.remoteUrl ?? null, remoteTokenPreview: r.remoteTokenPreview ?? null, remoteProjectId: r.remoteProjectId ?? null } : {}),
+    ...(a.kind === "remote" ? {
+      remoteUrl: a.remoteUrl ?? null, remoteTokenPreview: a.remoteTokenPreview ?? null, remoteProtocol: protocolOf(a), remoteProjectId: a.remoteProjectId ?? null,
+      a2aCard: (a.a2aCard as AgentDTO["a2aCard"]) ?? null, a2aInterface: (a.a2aInterface as AgentDTO["a2aInterface"]) ?? null,
+      remoteAuthType: ((a.remoteAuth as { type?: string } | null)?.type as AgentDTO["remoteAuthType"]) ?? null, a2aSkill: a.a2aSkill ?? null,
+    } : {}),
     createdAt: a.createdAt.toISOString(), updatedAt: a.updatedAt.toISOString(),
   };
 }
@@ -72,9 +75,9 @@ const msgDTO = (m: typeof groupMessages.$inferSelect): GroupMessageDTO => ({
 });
 
 export interface ConsoleHooks {
-  /** Remote agents (Agent API client). */
+  /** Remote agents (A2A or EdgeMind Agent API client, per agent). */
   remote?: Runner;
-  /** Validate / encrypt the remote fields of an agent body (phase B); returns the columns to write. */
+  /** Validate (read the Agent Card, check the credential) / encrypt the remote fields of an agent body; returns the columns to write. */
   remoteFields?: (c: Ctx, body: any, existing?: AgentRow) => Promise<Record<string, unknown>>;
   /** Remote approvals for the inbox. */
   remoteInbox?: (c: Ctx, remoteAgents: AgentRow[]) => Promise<InboxItemDTO[]>;
@@ -207,7 +210,8 @@ export function mountConsole(app: Hono<HonoEnv>, chat: ChatApi, deps: AppDeps, h
     if (kind === "remote") {
       if (!hooks.remoteFields) throw new BadInput("這個部署不支援遠端 Agent");
       // (re)verify the connection only when it is created or its connection settings change, not on every toggle
-      if (!existing || body.remoteUrl !== undefined || body.remoteToken !== undefined || body.remoteProjectId !== undefined) {
+      if (!existing || body.remoteUrl !== undefined || body.remoteToken !== undefined || body.a2aSkill !== undefined
+        || body.remoteProtocol !== undefined || body.remoteProjectId !== undefined) {
         Object.assign(out, await hooks.remoteFields(c, body, existing));
       }
     }

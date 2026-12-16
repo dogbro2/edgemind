@@ -226,5 +226,23 @@ export const MIGRATIONS: { tag: string; hash: string; statements: string[] }[] =
    "ALTER TABLE \"agents\" ADD COLUMN \"remote_project_id\" text;",
    "CREATE UNIQUE INDEX \"api_tokens_hash_uq\" ON \"api_tokens\" USING btree (\"token_hash\");"
   ]
+ },
+ {
+  "tag": "0013_a2a",
+  "hash": "dcbd67255c6a6abf1ff777a5add2d4362c71f9e69c12032507f00fd8bbbc5073",
+  "statements": [
+   "ALTER TABLE \"agents\" ADD COLUMN \"a2a_card\" jsonb;",
+   "ALTER TABLE \"agents\" ADD COLUMN \"a2a_interface\" jsonb;",
+   "ALTER TABLE \"agents\" ADD COLUMN \"remote_auth\" jsonb;",
+   "ALTER TABLE \"agents\" ADD COLUMN \"a2a_skill\" text;"
+  ]
+ },
+ {
+  "tag": "0014_remote_protocol",
+  "hash": "ca91dcb571aa7500efd835cc8e4f23e948e327bb06fb67708aec6d35744e212e",
+  "statements": [
+   "ALTER TABLE \"agents\" ADD COLUMN \"remote_protocol\" text;",
+   "-- remote agents saved before this column: the ones with an A2A interface use A2A, every other one was created against the EdgeMind Agent API\nUPDATE \"agents\" SET \"remote_protocol\" = CASE WHEN \"a2a_interface\" IS NOT NULL THEN 'a2a' ELSE 'edgemind' END WHERE \"kind\" = 'remote' AND \"remote_protocol\" IS NULL;"
+  ]
  }
 ];

@@ -43,7 +43,7 @@ const cap = (s: string, n = RESULT_CAP) => (s.length > n ? `${s.slice(0, n)}\nâ€
 export interface OrchestratorDeps {
   chat: ChatApi;
   fetch?: Fetch;
-  /** Runner for remote agents (Agent API client); local agents always use the ChatApi runner. */
+  /** Runner for remote agents (A2A client); local agents always use the ChatApi runner. */
   remote?: Runner;
 }
 

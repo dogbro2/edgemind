@@ -48,8 +48,16 @@ test("console: agents, task dispatch and a group chat", async ({ page }) => {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/agent-dialog.png` });
   await page.keyboard.press("Escape");
 
-  await page.goto("/settings?tab=agent-api");
+  await page.goto("/settings?tab=a2a");
+  await page.getByRole("switch", { name: "啟用 A2A" }).click();
+  // the legacy EdgeMind Agent API stays on by default, with its own switch
+  await expect(page.getByRole("switch", { name: "啟用 EdgeMind Agent API" })).toBeChecked();
+  await expect(page.getByText("/.well-known/agent-card.json")).toBeVisible();
   await page.getByRole("button", { name: "產生 token" }).click();
   await expect(page.getByText("只會顯示這一次")).toBeVisible();
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/agent-api.png` });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/a2a.png`, fullPage: true });
+  // the card is served at the well-known path once enabled
+  const card = await page.request.get("/api/a2a/agent-card.json");
+  expect(card.status()).toBe(200);
+  expect((await card.json()).supportedInterfaces[0]).toMatchObject({ protocolBinding: "JSONRPC", protocolVersion: "1.0" });
 });

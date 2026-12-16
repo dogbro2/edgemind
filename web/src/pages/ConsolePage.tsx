@@ -33,8 +33,18 @@ const STATE: Record<string, { label: string; dot: string }> = {
   busy: { label: "工作中", dot: "bg-emerald-500 animate-pulse" },
   waiting_approval: { label: "等待批准", dot: "bg-amber-500" },
 };
-/** Remote agents (another EdgeMind deployment through its Agent API). */
+/** Remote agents: any A2A agent (another EdgeMind deployment included), or another EdgeMind through its legacy Agent API. */
 const REMOTE_ENABLED = true;
+type RemoteProtocolChoice = "auto" | "a2a" | "edgemind";
+const PROTOCOL_LABEL: Record<RemoteProtocolChoice, string> = { auto: "自動", a2a: "A2A", edgemind: "EdgeMind Agent API" };
+interface DiscoverDTO {
+  cardUrl: string;
+  card: { name: string; description: string; version: string; provider: string | null; skills: { id: string; name: string; description: string }[]; streaming: boolean };
+  interface: { url: string; binding: string; version: string };
+  auth: { type: "none" | "bearer" | "apiKey"; name?: string; in?: string };
+  authNote: string | null;
+}
+const AUTH_LABEL: Record<string, string> = { none: "不需要認證", bearer: "Bearer token", apiKey: "API Key" };
 const TextArea = (p: React.TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea {...p} className={`w-full rounded-md border bg-background px-3 py-2 text-sm ${p.className ?? ""}`} />;
 
 /** Agents are needed by every tab: one shared loader. */
@@ -156,7 +166,7 @@ function InboxRow({ item, agent, onDone }: { item: InboxItemDTO; agent?: AgentDT
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState("");
   // Background runs (tasks, group turns) resume by themselves; an ordinary chat's run is continued from its page.
-  const inline = item.source !== "chat" && !item.remote;
+  const inline = item.source !== "chat";
   async function decide(decision: "allow_once" | "allow_conversation" | "deny") {
     setBusy(true);
     try {
@@ -173,7 +183,8 @@ function InboxRow({ item, agent, onDone }: { item: InboxItemDTO; agent?: AgentDT
     if (!answer.trim()) return;
     setBusy(true);
     try {
-      await api(`/runs/${item.runId}/answers`, { method: "POST", body: { toolCallId: item.toolCallId, answer } });
+      if (item.remote) await api(`/console/remote-approvals`, { method: "POST", body: { agentId: item.agentId, runId: item.runId, toolCallId: item.toolCallId, answer } });
+      else await api(`/runs/${item.runId}/answers`, { method: "POST", body: { toolCallId: item.toolCallId, answer } });
       onDone();
     } catch (e) {
       toast.error((e as Error).message);
@@ -189,7 +200,7 @@ function InboxRow({ item, agent, onDone }: { item: InboxItemDTO; agent?: AgentDT
         <Badge variant="outline">{item.kind === "question" ? "提問" : item.toolName}</Badge>
         {item.kind !== "question" && <Badge variant={item.risk === "dangerous" ? "destructive" : "secondary"}>{item.risk}</Badge>}
         <span className="text-xs text-muted-foreground">{item.source === "task" ? "任務" : item.source === "group" ? "群組" : ""} · {fmt(item.createdAt)}</span>
-        {!item.remote && <Link className="ml-auto text-xs underline" to={`/c/${item.conversationId}`}>{item.conversationTitle ?? "開啟對話"}</Link>}
+        {item.remote ? <span className="ml-auto text-xs text-muted-foreground">遠端（A2A）</span> : <Link className="ml-auto text-xs underline" to={`/c/${item.conversationId}`}>{item.conversationTitle ?? "開啟對話"}</Link>}
       </div>
       <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 text-xs">{args}</pre>
       {item.kind === "client" ? (
@@ -556,7 +567,9 @@ function AgentsTab({ agents, reload }: { agents: AgentDTO[]; reload: () => void 
                       <span className="font-medium">{a.name}</span>
                       <Badge variant="outline">{a.kind === "remote" ? "遠端" : "本機"}</Badge>
                       {a.kind === "local" && <Badge variant="secondary">{a.projectId ? projects.find((p) => p.id === a.projectId)?.name ?? "專案" : "未綁定專案"}</Badge>}
-                      {a.kind === "remote" && <span className="truncate text-xs text-muted-foreground">{a.remoteUrl}</span>}
+                      {a.kind === "remote" && a.remoteProtocol !== "edgemind" && a.a2aInterface && <Badge variant="secondary">A2A {a.a2aInterface.version} · {a.a2aInterface.binding}</Badge>}
+                      {a.kind === "remote" && a.remoteProtocol === "edgemind" && <Badge variant="secondary">EdgeMind Agent API</Badge>}
+                      {a.kind === "remote" && <span className="truncate text-xs text-muted-foreground">{a.a2aCard?.name ? `${a.a2aCard.name} · ` : ""}{a.remoteUrl}</span>}
                       {a.tags.map((t) => <Badge key={t} variant="secondary">{t}</Badge>)}
                     </div>
                     <div className="text-xs text-muted-foreground">{a.description || "（未填寫角色）"}</div>
@@ -576,7 +589,9 @@ function AgentsTab({ agents, reload }: { agents: AgentDTO[]; reload: () => void 
 
 function AgentDialog({ open, onOpenChange, agent, onSaved }: { open: boolean; onOpenChange: (v: boolean) => void; agent: AgentDTO | null; onSaved: () => void }) {
   const { projects, models } = useWorkspace();
-  const [f, setF] = useState({ name: "", avatar: "🤖", description: "", kind: "local" as "local" | "remote", projectId: "", modelId: "", permissionMode: "", maxConcurrent: 1, instructions: "", tags: "", remoteUrl: "", remoteToken: "", remoteProjectId: "" });
+  const [f, setF] = useState({ name: "", avatar: "🤖", description: "", kind: "local" as "local" | "remote", projectId: "", modelId: "", permissionMode: "", maxConcurrent: 1, instructions: "", tags: "", remoteUrl: "", remoteToken: "", a2aSkill: "", remoteProtocol: "auto" as RemoteProtocolChoice, remoteProjectId: "" });
+  const [found, setFound] = useState<DiscoverDTO | null>(null);
+  const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
   const set = (patch: Partial<typeof f>) => setF((x) => ({ ...x, ...patch }));
   useEffect(() => {
@@ -584,9 +599,26 @@ function AgentDialog({ open, onOpenChange, agent, onSaved }: { open: boolean; on
     setF({
       name: agent?.name ?? "", avatar: agent?.avatar ?? "🤖", description: agent?.description ?? "", kind: agent?.kind ?? "local", projectId: agent?.projectId ?? "",
       modelId: agent?.modelId ?? "", permissionMode: agent?.permissionMode ?? "", maxConcurrent: agent?.maxConcurrent ?? 1, instructions: agent?.instructions ?? "",
-      tags: agent?.tags.join(", ") ?? "", remoteUrl: agent?.remoteUrl ?? "", remoteToken: "", remoteProjectId: agent?.remoteProjectId ?? "",
+      tags: agent?.tags.join(", ") ?? "", remoteUrl: agent?.remoteUrl ?? "", remoteToken: "", a2aSkill: agent?.a2aSkill ?? "",
+      remoteProtocol: agent?.remoteProtocol ?? "auto", remoteProjectId: agent?.remoteProjectId ?? "",
     });
+    setFound(null);
   }, [open, agent]);
+  async function readCard() {
+    setReading(true);
+    try {
+      setFound(await api<DiscoverDTO>("/console/a2a/discover", { method: "POST", body: { url: f.remoteUrl, token: f.remoteToken || undefined } }));
+    } catch (err) {
+      setFound(null);
+      toast.error((err as Error).message);
+    } finally {
+      setReading(false);
+    }
+  }
+  const legacy = f.remoteProtocol === "edgemind";
+  const skills = legacy ? [] : found?.card.skills ?? agent?.a2aCard?.skills ?? [];
+  // the EdgeMind Agent API always takes a token; "auto" may end up there, so keep the field
+  const authType = legacy ? "bearer" : found?.auth.type ?? (f.remoteProtocol === "a2a" ? agent?.remoteAuthType : null) ?? null;
   async function submit(e: FormEvent) {
     e.preventDefault();
     setSaving(true);
@@ -597,7 +629,10 @@ function AgentDialog({ open, onOpenChange, agent, onSaved }: { open: boolean; on
       };
       if (!agent) body.kind = f.kind;
       if (f.kind === "local") Object.assign(body, { projectId: f.projectId || null, modelId: f.modelId || null, permissionMode: f.permissionMode || null });
-      else Object.assign(body, { remoteUrl: f.remoteUrl, remoteProjectId: f.remoteProjectId || null, ...(f.remoteToken ? { remoteToken: f.remoteToken } : {}) });
+      else Object.assign(body, {
+        remoteUrl: f.remoteUrl, remoteProtocol: f.remoteProtocol, ...(f.remoteToken ? { remoteToken: f.remoteToken } : {}),
+        ...(legacy ? { remoteProjectId: f.remoteProjectId.trim() || null } : { a2aSkill: f.a2aSkill || null }),
+      });
       if (agent) await api(`/agents/${agent.id}`, { method: "PATCH", body });
       else await api("/agents", { method: "POST", body });
       onOpenChange(false);
@@ -613,7 +648,7 @@ function AgentDialog({ open, onOpenChange, agent, onSaved }: { open: boolean; on
       <DialogContent className="max-h-[90vh] max-w-lg overflow-auto">
         <form onSubmit={submit} className="space-y-3">
           <DialogHeader><DialogTitle>{agent ? "編輯 Agent" : "新增 Agent"}</DialogTitle>
-            <DialogDescription>本機 Agent 在這個部署裡以專案執行；遠端 Agent 是另一個 EdgeMind 部署（透過它的 Agent API）。</DialogDescription></DialogHeader>
+            <DialogDescription>本機 Agent 在這個部署裡以專案執行；遠端 Agent 是任何支援 A2A 協定的 agent（包括另一個 EdgeMind 部署），或透過舊版 EdgeMind Agent API 連線的另一個 EdgeMind 部署。</DialogDescription></DialogHeader>
           <div className="grid grid-cols-[72px_1fr] gap-2">
             <div className="space-y-1"><Label>圖示</Label><Input value={f.avatar} onChange={(e) => set({ avatar: e.target.value })} maxLength={8} /></div>
             <div className="space-y-1"><Label>名稱（群組中用 @名稱 點名）</Label><Input value={f.name} onChange={(e) => set({ name: e.target.value })} required maxLength={40} /></div>
@@ -623,7 +658,7 @@ function AgentDialog({ open, onOpenChange, agent, onSaved }: { open: boolean; on
             <div className="space-y-1"><Label>類型</Label>
               <NativeSelect aria-label="類型" value={f.kind} onChange={(e) => set({ kind: e.target.value as "local" | "remote" })}>
                 <option value="local">本機（這個部署的專案）</option>
-                <option value="remote">遠端（另一個 EdgeMind 部署）</option>
+                <option value="remote">遠端（A2A agent 或另一個 EdgeMind）</option>
               </NativeSelect></div>
           )}
           {f.kind === "local" ? (
@@ -648,10 +683,40 @@ function AgentDialog({ open, onOpenChange, agent, onSaved }: { open: boolean; on
             </>
           ) : (
             <>
-              <div className="space-y-1"><Label>遠端網址</Label><Input value={f.remoteUrl} onChange={(e) => set({ remoteUrl: e.target.value })} placeholder="https://other-edgemind.netlify.app" required /></div>
-              <div className="space-y-1"><Label>Agent API Token{agent?.remoteTokenPreview ? `（目前 ${agent.remoteTokenPreview}，留空不變）` : ""}</Label>
-                <Input type="password" value={f.remoteToken} onChange={(e) => set({ remoteToken: e.target.value })} placeholder="em_…（到對方的 設定 → Agent API 產生）" required={!agent} autoComplete="off" /></div>
-              <div className="space-y-1"><Label>對方的專案 ID（選填）</Label><Input value={f.remoteProjectId} onChange={(e) => set({ remoteProjectId: e.target.value })} /></div>
+              <div className="space-y-1"><Label>協定</Label>
+                <NativeSelect aria-label="協定" value={f.remoteProtocol} onChange={(e) => { set({ remoteProtocol: e.target.value as RemoteProtocolChoice }); setFound(null); }}>
+                  {(["auto", "a2a", "edgemind"] as const).map((p) => <option key={p} value={p}>{PROTOCOL_LABEL[p]}</option>)}
+                </NativeSelect>
+                <p className="text-xs text-muted-foreground">
+                  {f.remoteProtocol === "auto" ? "先讀取對方的 Agent Card（A2A）；讀不到時改用 EdgeMind Agent API。" : legacy ? "舊版協定，只適用於另一個 EdgeMind 部署；建議對方開啟 A2A 後改用 A2A。" : "標準 A2A 協定（1.0 與 0.3），任何實作皆可。"}
+                </p></div>
+              <div className="space-y-1"><Label>{legacy ? "遠端網址（對方的網站網址）" : "Agent 網址（網站網址或 Agent Card 網址）"}</Label>
+                <div className="flex gap-2">
+                  <Input value={f.remoteUrl} onChange={(e) => { set({ remoteUrl: e.target.value }); setFound(null); }} placeholder={legacy ? "https://other-edgemind.netlify.app" : "https://agent.example.com"} required />
+                  {!legacy && <Button type="button" variant="outline" onClick={readCard} disabled={reading || !f.remoteUrl.trim()}>{reading && <Loader2 className="animate-spin" />}讀取</Button>}
+                </div></div>
+              {!legacy && found && (
+                <div className="space-y-1 rounded-md border p-2 text-xs">
+                  <div className="font-medium">{found.card.name} <span className="text-muted-foreground">v{found.card.version}{found.card.provider ? ` · ${found.card.provider}` : ""}</span></div>
+                  {found.card.description && <div className="text-muted-foreground">{found.card.description}</div>}
+                  <div>A2A {found.interface.version} · {found.interface.binding} · {AUTH_LABEL[found.auth.type]}{found.auth.type === "apiKey" && found.auth.name ? `（${found.auth.name}）` : ""}</div>
+                  {found.authNote && <div className="text-amber-600">{found.authNote}</div>}
+                </div>
+              )}
+              {authType !== "none" && (
+                <div className="space-y-1"><Label>{authType === "apiKey" ? "API Key" : "Token"}{agent?.remoteTokenPreview ? `（目前 ${agent.remoteTokenPreview}，留空不變）` : ""}</Label>
+                  <Input type="password" value={f.remoteToken} onChange={(e) => set({ remoteToken: e.target.value })} placeholder="對方提供的憑證（EdgeMind：對方的 設定 → A2A 產生）" autoComplete="off" required={legacy && !agent?.remoteTokenPreview} /></div>
+              )}
+              {legacy && (
+                <div className="space-y-1"><Label>對方的專案 ID（選填）</Label><Input value={f.remoteProjectId} onChange={(e) => set({ remoteProjectId: e.target.value })} /></div>
+              )}
+              {skills.length > 0 && (
+                <div className="space-y-1"><Label>Skill</Label>
+                  <NativeSelect value={f.a2aSkill} onChange={(e) => set({ a2aSkill: e.target.value })}>
+                    <option value="">由對方決定</option>
+                    {skills.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
+                  </NativeSelect></div>
+              )}
             </>
           )}
           <div className="space-y-1"><Label>額外角色指示（附加在每個任務與群組發言前）</Label><TextArea rows={3} value={f.instructions} onChange={(e) => set({ instructions: e.target.value })} /></div>

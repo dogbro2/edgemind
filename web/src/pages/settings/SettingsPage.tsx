@@ -24,7 +24,7 @@ import { AgentSettingsSection } from "./AgentSettings";
 import { StorageSection } from "./StorageSettings";
 import { SecretsSection } from "./SecretsSettings";
 import { BackupSection } from "./BackupSettings";
-import { AgentApiSection } from "./AgentApiSettings";
+import { A2ASection } from "./A2ASettings";
 
 const TYPE_HELP: Record<ProviderType, string> = {
   llm: "支援 OpenAI 相容、Anthropic Messages、Gemini 三種協定，涵蓋 OpenRouter、DeepSeek、Groq、Mistral、xAI、Ollama 等。",
@@ -36,7 +36,8 @@ const TYPE_HELP: Record<ProviderType, string> = {
 
 export function SettingsPage() {
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") ?? "providers";
+  const raw = params.get("tab") ?? "providers";
+  const tab = raw === "agent-api" ? "a2a" : raw; // the Agent API settings now live in the A2A tab
   useEffect(() => {
     const o = params.get("oauth");
     if (!o) return;
@@ -57,7 +58,7 @@ export function SettingsPage() {
           <TabsTrigger value="memory">記憶</TabsTrigger>
           <TabsTrigger value="secrets">密鑰</TabsTrigger>
           <TabsTrigger value="storage">儲存空間</TabsTrigger>
-          <TabsTrigger value="agent-api">Agent API</TabsTrigger>
+          <TabsTrigger value="a2a">A2A／Agent API</TabsTrigger>
           <TabsTrigger value="backup">備份與還原</TabsTrigger>
           <TabsTrigger value="security">帳號安全</TabsTrigger>
           <TabsTrigger value="appearance">外觀</TabsTrigger>
@@ -70,7 +71,7 @@ export function SettingsPage() {
         <TabsContent value="memory"><MemorySection /></TabsContent>
         <TabsContent value="secrets"><SecretsSection /></TabsContent>
         <TabsContent value="storage"><StorageSection /></TabsContent>
-        <TabsContent value="agent-api"><AgentApiSection /></TabsContent>
+        <TabsContent value="a2a"><A2ASection /></TabsContent>
         <TabsContent value="backup"><BackupSection /></TabsContent>
         <TabsContent value="security"><SecuritySection /></TabsContent>
         <TabsContent value="appearance">
