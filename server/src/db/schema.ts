@@ -492,7 +492,8 @@ export const scheduledTaskRuns = pgTable("scheduled_task_runs", {
 /**
  * An agent the console manages. `local`: runs in this deployment as a project (its instructions, model, tools, KB,
  * memory). `remote`: any agent that speaks the A2A protocol (another EdgeMind deployment included), reached through its
- * Agent Card; its credential is stored encrypted (AAD `agent:{id}:token`).
+ * Agent Card, or another EdgeMind deployment through its legacy Agent API (remote_protocol); its credential is stored
+ * encrypted (AAD `agent:{id}:token`).
  */
 export const agents = pgTable("agents", {
   id: id(),
@@ -500,7 +501,7 @@ export const agents = pgTable("agents", {
   /** Role shown to the other agents and the moderator ("負責寫程式", "研究員"…). */
   description: text("description").notNull().default(""),
   avatar: text("avatar").notNull().default("🤖"),
-  kind: text("kind").notNull().default("local"), // local | remote (A2A)
+  kind: text("kind").notNull().default("local"), // local | remote (A2A or EdgeMind Agent API)
   projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
   /** Extra role instructions prepended to every task / group turn (on top of the project's own instructions). */
   instructions: text("instructions").notNull().default(""),
@@ -509,11 +510,14 @@ export const agents = pgTable("agents", {
   /** Tasks of this agent running at once (dispatcher cap). */
   maxConcurrent: integer("max_concurrent").notNull().default(1),
   tags: jsonb("tags").$type<string[]>().notNull().default([]),
-  /** Remote agents: the URL given (base or Agent Card), its credential (encrypted), and remote_project_id (unused since A2A). */
+  /** Remote agents: the URL given (base or Agent Card), its credential (encrypted), and the peer's project (EdgeMind Agent API only). */
   remoteUrl: text("remote_url"),
   remoteTokenEnc: text("remote_token_enc"),
   remoteTokenPreview: text("remote_token_preview"),
   remoteProjectId: text("remote_project_id"),
+  /** Remote agents: how they are reached. 'a2a' (Agent Card) or 'edgemind' (the legacy EdgeMind Agent API, /api/agent-api/v1,
+   *  which uses remote_project_id). Chosen (or detected, for "auto") when the agent is saved. */
+  remoteProtocol: text("remote_protocol"),
   /** Remote (A2A) agents: the peer's Agent Card as last read, the interface chosen from it, how to authenticate, the skill to ask for. */
   a2aCard: jsonb("a2a_card").$type<Record<string, unknown>>(),
   a2aInterface: jsonb("a2a_interface").$type<{ url: string; binding: "JSONRPC" | "HTTP+JSON"; version: "1.0" | "0.3"; tenant?: string }>(),

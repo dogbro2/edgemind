@@ -1,6 +1,7 @@
 /**
  * How the console starts and watches an agent's run. Local agents run in this deployment (ChatApi: background runs
- * in a project); remote agents (see ./remote.ts) are A2A agents (any implementation, another EdgeMind included).
+ * in a project); remote agents (see ./remote.ts) are A2A agents (any implementation, another EdgeMind included) or
+ * other EdgeMind deployments through their legacy Agent API (./remote-legacy.ts).
  */
 import { and, desc, eq } from "drizzle-orm";
 import type { RunStatus } from "../../../shared/src/index";
@@ -13,6 +14,12 @@ import { getRun, transition, STALE_LEASE_MS } from "../agent/store";
 import type { ChatApi } from "../routes/chat";
 
 export type AgentRow = typeof agents.$inferSelect;
+
+/** How a remote agent is reached: A2A (./remote.ts) or the legacy EdgeMind Agent API (./remote-legacy.ts). */
+export type RemoteProtocol = "a2a" | "edgemind";
+/** The protocol of a remote agent; rows without one (saved before the column) are A2A only if A2A was set up for them. */
+export const protocolOf = (a: Pick<AgentRow, "remoteProtocol" | "a2aInterface">): RemoteProtocol =>
+  a.remoteProtocol === "a2a" || a.remoteProtocol === "edgemind" ? a.remoteProtocol : a.a2aInterface ? "a2a" : "edgemind";
 
 export interface StartArgs {
   prompt: string;

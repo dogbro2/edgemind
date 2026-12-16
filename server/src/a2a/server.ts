@@ -35,9 +35,10 @@ import {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
-/** conversations.origin of the conversations A2A opened ('agent-api': the same, from before the A2A server). */
+/** conversations.origin of the conversations A2A opened ('agent-api': the ones the EdgeMind Agent API opened). */
 export const A2A_ORIGIN = "a2a";
-const VISIBLE_ORIGINS = [A2A_ORIGIN, "agent-api"];
+/** Origins a token may see: A2A's own and the EdgeMind Agent API's (routes/agent-api.ts), shared by both servers. */
+export const VISIBLE_ORIGINS = [A2A_ORIGIN, "agent-api"];
 export const TOKEN_PREFIX = "em_";
 export const A2A_SETTINGS_KEY = "a2a_server";
 export const GENERAL_SKILL = "general";
@@ -54,8 +55,10 @@ export interface A2AServerSettings {
   defaultProjectId: string | null;
   /** Projects offered as skills; null = every project that is not archived. */
   projectIds: string[] | null;
+  /** The legacy EdgeMind Agent API (/api/agent-api/v1, routes/agent-api.ts): on unless turned off, independent of `enabled`. */
+  agentApiEnabled: boolean;
 }
-const DEFAULTS: A2AServerSettings = { enabled: false, name: "EdgeMind", description: "EdgeMind 個人 AI agent", defaultProjectId: null, projectIds: null };
+const DEFAULTS: A2AServerSettings = { enabled: false, name: "EdgeMind", description: "EdgeMind 個人 AI agent", defaultProjectId: null, projectIds: null, agentApiEnabled: true };
 
 export async function sha256Hex(s: string): Promise<string> {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
@@ -71,7 +74,47 @@ export async function loadA2ASettings(c: Ctx): Promise<A2AServerSettings> {
     description: typeof v.description === "string" && v.description.trim() ? v.description : DEFAULTS.description,
     defaultProjectId: typeof v.defaultProjectId === "string" ? v.defaultProjectId : null,
     projectIds: Array.isArray(v.projectIds) ? v.projectIds.filter((x) => typeof x === "string") : null,
+    agentApiEnabled: v.agentApiEnabled !== false,
   };
+}
+
+/**
+ * The api_tokens row of a Bearer header (em_…), touching last_used_at at most once a minute; null when missing,
+ * malformed, unknown or revoked. Shared by the A2A server and the EdgeMind Agent API: one token works on both.
+ */
+export async function tokenFromHeader(c: Ctx, header: string | undefined): Promise<typeof apiTokens.$inferSelect | null> {
+  const given = /^Bearer\s+(\S+)$/i.exec(header ?? "")?.[1];
+  if (!given || !given.startsWith(TOKEN_PREFIX)) return null;
+  const hash = await sha256Hex(given);
+  const [t] = await c.get("database").db.select().from(apiTokens).where(and(eq(apiTokens.tokenHash, hash), isNull(apiTokens.revokedAt))).limit(1);
+  if (!t || !timingSafeEqual(t.tokenHash, hash)) return null;
+  if (!t.lastUsedAt || Date.now() - t.lastUsedAt.getTime() > 60_000) {
+    await c.get("database").db.update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, t.id));
+  }
+  return t;
+}
+
+// ------------------------------------------------ token management (owner, cookie-authenticated), shared by both APIs
+
+export async function listTokens(c: Context<HonoEnv>) {
+  const rows = await c.get("database").db.select().from(apiTokens).where(isNull(apiTokens.revokedAt)).orderBy(desc(apiTokens.createdAt));
+  return c.json({ tokens: rows.map((t) => ({ id: t.id, name: t.name, preview: t.preview, lastUsedAt: t.lastUsedAt?.toISOString() ?? null, createdAt: t.createdAt.toISOString() })) });
+}
+
+export async function createToken(c: Context<HonoEnv>, defaultName = "A2A 用戶端") {
+  const body = await c.req.json().catch(() => ({}));
+  const name = typeof body.name === "string" && body.name.trim() ? body.name.trim().slice(0, 60) : defaultName;
+  const token = `${TOKEN_PREFIX}${randomToken(32)}`;
+  const [row] = await c.get("database").db.insert(apiTokens).values({ name, tokenHash: await sha256Hex(token), preview: `${TOKEN_PREFIX}…${token.slice(-4)}` }).returning();
+  // the only time the token is ever shown
+  return c.json({ id: row.id, name: row.name, preview: row.preview, token, createdAt: row.createdAt.toISOString() }, 201);
+}
+
+export async function revokeToken(c: Context<HonoEnv>) {
+  const id = c.req.param("id");
+  if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
+  await c.get("database").db.update(apiTokens).set({ revokedAt: new Date() }).where(eq(apiTokens.id, id));
+  return c.json({ ok: true });
 }
 
 /** Projects offered as skills. */
@@ -81,7 +124,7 @@ async function skillProjects(c: Ctx, s: A2AServerSettings) {
 }
 
 export function endpoints(origin: string) {
-  return { rpc: `${origin}/api/a2a`, rest: `${origin}/api/a2a/rest`, card: `${origin}/.well-known/agent-card.json` };
+  return { rpc: `${origin}/api/a2a`, rest: `${origin}/api/a2a/rest`, card: `${origin}/.well-known/agent-card.json`, agentApi: `${origin}/api/agent-api/v1` };
 }
 
 /** The Agent Card: v1.0 fields, plus the v0.3 ones (url, preferredTransport, protocolVersion, security) so 0.3 clients can use it too. */
@@ -440,6 +483,7 @@ export function mountA2AServer(app: Hono<HonoEnv>, chat: ChatApi) {
     const cur = await loadA2ASettings(c);
     const next: A2AServerSettings = { ...cur };
     if (body.enabled !== undefined) next.enabled = body.enabled === true;
+    if (body.agentApiEnabled !== undefined) next.agentApiEnabled = body.agentApiEnabled === true;
     if (body.name !== undefined) next.name = String(body.name).trim().slice(0, 80) || DEFAULTS.name;
     if (body.description !== undefined) next.description = String(body.description).trim().slice(0, 500) || DEFAULTS.description;
     if (body.defaultProjectId !== undefined) {
@@ -455,26 +499,9 @@ export function mountA2AServer(app: Hono<HonoEnv>, chat: ChatApi) {
     return c.json({ ...next, endpoints: endpoints(publicOrigin(c)) });
   });
 
-  app.get("/settings/a2a/tokens", async (c) => {
-    const rows = await c.get("database").db.select().from(apiTokens).where(isNull(apiTokens.revokedAt)).orderBy(desc(apiTokens.createdAt));
-    return c.json({ tokens: rows.map((t) => ({ id: t.id, name: t.name, preview: t.preview, lastUsedAt: t.lastUsedAt?.toISOString() ?? null, createdAt: t.createdAt.toISOString() })) });
-  });
-
-  app.post("/settings/a2a/tokens", async (c) => {
-    const body = await c.req.json().catch(() => ({}));
-    const name = typeof body.name === "string" && body.name.trim() ? body.name.trim().slice(0, 60) : "A2A 用戶端";
-    const token = `${TOKEN_PREFIX}${randomToken(32)}`;
-    const [row] = await c.get("database").db.insert(apiTokens).values({ name, tokenHash: await sha256Hex(token), preview: `${TOKEN_PREFIX}…${token.slice(-4)}` }).returning();
-    // the only time the token is ever shown
-    return c.json({ id: row.id, name: row.name, preview: row.preview, token, createdAt: row.createdAt.toISOString() }, 201);
-  });
-
-  app.delete("/settings/a2a/tokens/:id", async (c) => {
-    const id = c.req.param("id");
-    if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
-    await c.get("database").db.update(apiTokens).set({ revokedAt: new Date() }).where(eq(apiTokens.id, id));
-    return c.json({ ok: true });
-  });
+  app.get("/settings/a2a/tokens", (c) => listTokens(c));
+  app.post("/settings/a2a/tokens", (c) => createToken(c));
+  app.delete("/settings/a2a/tokens/:id", (c) => revokeToken(c));
 
   // ------------------------------------------------ public card, Bearer-authenticated protocol
 
@@ -499,14 +526,10 @@ export function mountA2AServer(app: Hono<HonoEnv>, chat: ChatApi) {
     const fail = (message: string) => (c.req.path.includes("/a2a/rest")
       ? c.json({ error: { code: 401, status: "UNAUTHENTICATED", message } }, 401, challenge)
       : c.json({ jsonrpc: "2.0", id: null, error: { code: -32000, message } }, 401, challenge));
-    const given = /^Bearer\s+(\S+)$/i.exec(c.req.header("authorization") ?? "")?.[1];
+    const header = c.req.header("authorization");
+    const given = /^Bearer\s+(\S+)$/i.exec(header ?? "")?.[1];
     if (!given || !given.startsWith(TOKEN_PREFIX)) return fail("需要 Bearer token（設定 → A2A 產生）");
-    const hash = await sha256Hex(given);
-    const [t] = await c.get("database").db.select().from(apiTokens).where(and(eq(apiTokens.tokenHash, hash), isNull(apiTokens.revokedAt))).limit(1);
-    if (!t || !timingSafeEqual(t.tokenHash, hash)) return fail("token 無效或已撤銷");
-    if (!t.lastUsedAt || Date.now() - t.lastUsedAt.getTime() > 60_000) {
-      await c.get("database").db.update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, t.id));
-    }
+    if (!(await tokenFromHeader(c, header))) return fail("token 無效或已撤銷");
     return next();
   };
   app.use("/a2a", auth);

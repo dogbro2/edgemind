@@ -84,6 +84,19 @@ curl -X POST https://你的網站/api/a2a \
   -d '{"jsonrpc":"2.0","id":2,"method":"GetTask","params":{"id":"<task id>"}}'
 ```
 
+## 兩種協定
+
+EdgeMind 同時提供兩種讓別人使用它的協定，各自開關、共用同一組 `em_…` token：
+
+| | A2A（建議） | EdgeMind Agent API（舊版） |
+|---|---|---|
+| 對象 | 任何 A2A 用戶端 | 另一個 EdgeMind 的主控臺 |
+| 端點 | `/.well-known/agent-card.json`、`/api/a2a`、`/api/a2a/rest` | `/api/agent-api/v1/*` |
+| 預設 | 關閉 | 開啟 |
+| 開關 | 設定 → A2A →「啟用 A2A」 | 設定 → A2A →「啟用 EdgeMind Agent API」 |
+
+兩者都只看得到 token 開啟的對話（`conversations.origin` 為 `a2a` 或 `agent-api`），撤銷 token 兩邊同時失效。Agent API 關閉時回 404。新的連線建議用 A2A；Agent API 留給還沒升級的主控臺，端點見 [console.md](console.md#edgemind-agent-api舊版)。
+
 ## 設定 API（擁有者登入後）
 
-`GET/PUT /api/settings/a2a`（`enabled`、`name`、`description`、`defaultProjectId`、`projectIds`），`GET/POST /api/settings/a2a/tokens`、`DELETE /api/settings/a2a/tokens/:id`。
+`GET/PUT /api/settings/a2a`（`enabled`、`name`、`description`、`defaultProjectId`、`projectIds`、`agentApiEnabled`），`GET/POST /api/settings/a2a/tokens`、`DELETE /api/settings/a2a/tokens/:id`（`/api/settings/agent-api/tokens` 是同一組 token 的別名）。

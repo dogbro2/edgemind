@@ -23,9 +23,14 @@ export interface AgentDTO {
   maxConcurrent: number;
   tags: string[];
   enabled: boolean;
-  /** Remote (A2A) agents only: the URL given (Agent Card or base URL), the stored credential's preview, what the card says. */
+  /** Remote agents only: the URL given (Agent Card or base URL), the stored credential's preview. */
   remoteUrl?: string | null;
   remoteTokenPreview?: string | null;
+  /** How the remote agent is reached: A2A, or the legacy EdgeMind Agent API (/api/agent-api/v1). */
+  remoteProtocol?: "a2a" | "edgemind" | null;
+  /** EdgeMind Agent API only: the project on the other deployment its runs go to (null = none). */
+  remoteProjectId?: string | null;
+  /** A2A agents only: what the card says, the interface chosen, how to authenticate. */
   a2aCard?: { name: string; description: string; version: string; provider: string | null; skills: { id: string; name: string; description: string }[]; cardUrl?: string } | null;
   a2aInterface?: { url: string; binding: "JSONRPC" | "HTTP+JSON"; version: "1.0" | "0.3"; tenant?: string } | null;
   remoteAuthType?: "none" | "bearer" | "apiKey" | null;
@@ -117,7 +122,7 @@ export interface InboxItemDTO {
   agentId: string | null;
   /** Where the run came from: a dispatched task, a group turn, or an ordinary chat. */
   source: "task" | "group" | "chat";
-  /** Remote (A2A) agents: the task waits on the other agent (input-required); answered with a message on that task. */
+  /** Remote agents: the run waits on the other agent (A2A input-required, or an approval on the other EdgeMind), decided through /console/remote-approvals. */
   remote?: boolean;
 }
 

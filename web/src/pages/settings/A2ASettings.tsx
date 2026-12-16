@@ -12,8 +12,8 @@ import { useWorkspace } from "@/lib/workspace";
 
 interface TokenDTO { id: string; name: string; preview: string; lastUsedAt: string | null; createdAt: string }
 interface A2ASettingsDTO {
-  enabled: boolean; name: string; description: string; defaultProjectId: string | null; projectIds: string[] | null;
-  endpoints: { rpc: string; rest: string; card: string };
+  enabled: boolean; name: string; description: string; defaultProjectId: string | null; projectIds: string[] | null; agentApiEnabled: boolean;
+  endpoints: { rpc: string; rest: string; card: string; agentApi: string };
 }
 const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString("zh-TW", { hour12: false }) : "從未");
 const copy = (s: string) => navigator.clipboard.writeText(s).then(() => toast.success("已複製"));
@@ -99,8 +99,22 @@ export function A2ASection() {
       </Card>
       <Card>
         <CardHeader>
+          <CardTitle className="flex items-center gap-2"><Network className="h-4 w-4" /> EdgeMind Agent API（舊版）</CardTitle>
+          <CardDescription>
+            舊版的 EdgeMind 專用協定（/api/agent-api/v1），讓還沒改用 A2A 的 EdgeMind 主控臺繼續把這裡當遠端 Agent 使用。與 A2A 各自開關、共用下方的 token。建議新的連線改用 A2A。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <label className="flex items-center gap-2 text-sm"><Switch checked={s.agentApiEnabled} onCheckedChange={(v) => save({ agentApiEnabled: v })} aria-label="啟用 EdgeMind Agent API" /> 啟用 EdgeMind Agent API</label>
+          <div className="flex items-center gap-2 text-sm"><span className="w-40 shrink-0 text-muted-foreground">Agent API</span><code className="truncate text-xs">{s.endpoints.agentApi}</code>
+            <Button size="icon" variant="ghost" aria-label="複製 Agent API" onClick={() => copy(s.endpoints.agentApi)}><Copy /></Button></div>
+          <p className="text-xs text-muted-foreground">對方的主控臺填這個部署的網站網址（不含 /api）與下方的 token 即可。</p>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
           <CardTitle className="flex items-center gap-2"><KeyRound className="h-4 w-4" /> 存取 token</CardTitle>
-          <CardDescription>每個用戶端一個 token，只存雜湊、只顯示一次，可隨時撤銷。</CardDescription>
+          <CardDescription>每個用戶端一個 token，只存雜湊、只顯示一次，可隨時撤銷。A2A 與 EdgeMind Agent API 共用同一組 token。</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           {fresh && (

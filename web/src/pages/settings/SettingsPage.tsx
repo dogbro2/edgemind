@@ -36,7 +36,8 @@ const TYPE_HELP: Record<ProviderType, string> = {
 
 export function SettingsPage() {
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") ?? "providers";
+  const raw = params.get("tab") ?? "providers";
+  const tab = raw === "agent-api" ? "a2a" : raw; // the Agent API settings now live in the A2A tab
   useEffect(() => {
     const o = params.get("oauth");
     if (!o) return;
@@ -57,7 +58,7 @@ export function SettingsPage() {
           <TabsTrigger value="memory">記憶</TabsTrigger>
           <TabsTrigger value="secrets">密鑰</TabsTrigger>
           <TabsTrigger value="storage">儲存空間</TabsTrigger>
-          <TabsTrigger value="a2a">A2A</TabsTrigger>
+          <TabsTrigger value="a2a">A2A／Agent API</TabsTrigger>
           <TabsTrigger value="backup">備份與還原</TabsTrigger>
           <TabsTrigger value="security">帳號安全</TabsTrigger>
           <TabsTrigger value="appearance">外觀</TabsTrigger>

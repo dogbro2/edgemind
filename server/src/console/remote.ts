@@ -1,5 +1,8 @@
 /**
- * Remote agents: any agent that speaks A2A (another EdgeMind deployment, or anything else with an Agent Card).
+ * Remote agents: any agent that speaks A2A (another EdgeMind deployment, or anything else with an Agent Card), or
+ * another EdgeMind deployment through its legacy Agent API (./remote-legacy.ts). Each agent's remote_protocol
+ * ('a2a' | 'edgemind') picks the client; saving with "auto" reads the Agent Card first and falls back to the Agent API.
+ * Agents saved before A2A are 'edgemind' and stay on the Agent API (their card is never read behind their back).
  *
  * Saving one reads its card (a2a/client.ts), keeps the interface and auth scheme it declares, and checks the
  * credential. The credential is stored AES-GCM encrypted (AAD `agent:{id}:token`). A task is an A2A task; a group
@@ -18,9 +21,13 @@ import { decryptSecret, encryptSecret } from "../lib/crypto";
 import type { ConsoleHooks } from "../routes/console";
 import { A2AClient, discover, normalizeAgentUrl, type A2AAuth, type A2AInterface, type Discovery, type Fetch } from "../a2a/client";
 import { A2AError, APPROVALS_EXTENSION, ERR, resultText, textOf, type Task, type TaskState } from "../a2a/protocol";
-import type { AgentRow, Runner, RunState } from "./runners";
+import { protocolOf, type AgentRow, type RemoteProtocol, type Runner, type RunState } from "./runners";
+import { legacyRemoteClient, normalizeRemoteUrl, tokenAad } from "./remote-legacy";
 
-export const tokenAad = (agentId: string) => `agent:${agentId}:token`;
+export { normalizeRemoteUrl, RemoteError } from "./remote-legacy";
+export { tokenAad };
+
+export { protocolOf, type RemoteProtocol };
 /** A task that finished inside SendMessage (or a direct Message reply): its result rides in the id, nothing to poll. */
 const INLINE = "inline:";
 
@@ -80,7 +87,7 @@ export function remoteClient(deps: AppDeps) {
     return new A2AClient(f, iface, auth ?? { type: cred ? "bearer" : "none" }, cred);
   }
 
-  const runner: Runner = {
+  const a2aRunner: Runner = {
     async start(c, agent, a) {
       const client = await clientFor(c, agent);
       const send = (contextId: string | null) => client.send({ text: a.prompt, contextId, skill: agent.a2aSkill });
@@ -117,7 +124,16 @@ export function remoteClient(deps: AppDeps) {
     },
   };
 
-  return { runner, clientFor, credential, f };
+  const legacy = legacyRemoteClient(deps);
+  const pick = (agent: AgentRow): Runner => (protocolOf(agent) === "edgemind" ? legacy.runner : a2aRunner);
+  /** Dispatches each call to the agent's protocol. */
+  const runner: Runner = {
+    start: (c, agent, a) => pick(agent).start(c, agent, a),
+    state: (c, agent, runId) => pick(agent).state(c, agent, runId),
+    stop: (c, agent, runId) => pick(agent).stop(c, agent, runId),
+  };
+
+  return { runner, clientFor, credential, f, legacy };
 }
 
 /** What we keep of a card (shown in the console; the full card is re-read when the agent is saved again). */
@@ -142,21 +158,73 @@ export function mountRemoteAgents(app: Hono<HonoEnv>, deps: AppDeps): ConsoleHoo
   });
 
   const remoteFields: ConsoleHooks["remoteFields"] = async (c, body, existing) => {
-    const out: Record<string, unknown> = {};
+    const wanted = body.remoteProtocol;
+    if (wanted !== undefined && wanted !== null && !["auto", "a2a", "edgemind"].includes(wanted)) throw new BadInput("remoteProtocol 必須是 auto、a2a 或 edgemind");
+    // an existing agent keeps its protocol unless one is asked for; a new one is detected unless one is asked for
+    const asked: "auto" | RemoteProtocol = wanted === "a2a" || wanted === "edgemind" ? wanted : wanted === "auto" || !existing ? "auto" : protocolOf(existing);
+    const rawUrl = body.remoteUrl !== undefined || !existing ? body.remoteUrl : existing.remoteUrl;
+    const newToken = typeof body.remoteToken === "string" && body.remoteToken.trim() ? body.remoteToken.trim() : null;
+    const cred = newToken ?? (existing ? await client.credential(c, existing) : null);
+
+    let out: Record<string, unknown>;
+    if (asked === "edgemind") out = await legacyFields(body, existing, rawUrl, cred);
+    else if (asked === "a2a") out = await a2aFields(body, existing, rawUrl, cred);
+    else {
+      // auto: the Agent Card first; an agent without one (404, not JSON…) may still be an EdgeMind with the Agent API
+      let url: string;
+      try {
+        url = normalizeAgentUrl(rawUrl, "Agent 網址");
+      } catch (e) {
+        throw asBadInput(e);
+      }
+      let found: Discovery | null = null;
+      let cardError = "";
+      try {
+        found = await discover(client.f, url, cred);
+      } catch (e) {
+        cardError = (e as Error).message;
+      }
+      if (found) out = await a2aFields(body, existing, rawUrl, cred, found);
+      else {
+        try {
+          out = await legacyFields(body, existing, rawUrl, cred);
+        } catch (e) {
+          throw new BadInput(`無法讀取對方的 Agent Card（${cardError}），也無法使用 EdgeMind Agent API：${(e as Error).message.replace(/^無法使用遠端 Agent API：/, "")}`);
+        }
+      }
+    }
+    if (newToken) {
+      const id = existing?.id ?? crypto.randomUUID();
+      if (!existing) out.id = id;
+      out.remoteTokenEnc = await encryptSecret(newToken, c.get("encKey"), tokenAad(id));
+      out.remoteTokenPreview = newToken.length > 10 ? `${newToken.slice(0, 3)}…${newToken.slice(-4)}` : "…";
+    } else if (out.remoteProtocol === "a2a" && (out.remoteAuth as A2AAuth).type === "none" && body.remoteToken === "") {
+      out.remoteTokenEnc = null;
+      out.remoteTokenPreview = null;
+    }
+    // local-only settings do not apply to a remote agent
+    out.projectId = null;
+    out.modelId = null;
+    out.permissionMode = null;
+    return out;
+  };
+
+  /** Columns of an A2A agent: reads its card (unless already read), checks the credential, the skill. */
+  async function a2aFields(body: any, existing: AgentRow | undefined, rawUrl: unknown, cred: string | null, found?: Discovery): Promise<Record<string, unknown>> {
     let url: string;
     try {
-      url = body.remoteUrl !== undefined || !existing ? normalizeAgentUrl(body.remoteUrl, "Agent 網址") : existing.remoteUrl!;
+      url = normalizeAgentUrl(rawUrl, "Agent 網址");
     } catch (e) {
       throw asBadInput(e);
     }
-    out.remoteUrl = url;
-    const newToken = typeof body.remoteToken === "string" && body.remoteToken.trim() ? body.remoteToken.trim() : null;
-    const cred = newToken ?? (existing ? await client.credential(c, existing) : null);
     let d: Discovery;
-    try {
-      d = await discover(client.f, url, cred);
-    } catch (e) {
-      throw new BadInput(`無法讀取對方的 Agent Card：${(e as Error).message}`);
+    if (found) d = found;
+    else {
+      try {
+        d = await discover(client.f, url, cred);
+      } catch (e) {
+        throw new BadInput(`無法讀取對方的 Agent Card：${(e as Error).message}`);
+      }
     }
     if (d.auth.type !== "none" && !cred) throw new BadInput("對方要求認證，請輸入 token / API key");
     try {
@@ -166,26 +234,30 @@ export function mountRemoteAgents(app: Hono<HonoEnv>, deps: AppDeps): ConsoleHoo
     }
     const skill = body.a2aSkill !== undefined ? (body.a2aSkill === null ? "" : String(body.a2aSkill).trim()) : (existing?.a2aSkill ?? "");
     if (skill && d.summary.skills.length && !d.summary.skills.some((s) => s.id === skill)) throw new BadInput(`對方的 Agent Card 沒有這個 skill：${skill}`);
-    out.a2aSkill = skill || null;
-    out.a2aCard = cardToStore(d);
-    out.a2aInterface = d.iface;
-    out.remoteAuth = d.auth;
-    if (newToken) {
-      const id = existing?.id ?? crypto.randomUUID();
-      if (!existing) out.id = id;
-      out.remoteTokenEnc = await encryptSecret(newToken, c.get("encKey"), tokenAad(id));
-      out.remoteTokenPreview = newToken.length > 10 ? `${newToken.slice(0, 3)}…${newToken.slice(-4)}` : "…";
-    } else if (d.auth.type === "none" && body.remoteToken === "") {
-      out.remoteTokenEnc = null;
-      out.remoteTokenPreview = null;
+    return {
+      remoteUrl: url, remoteProtocol: "a2a", a2aSkill: skill || null, a2aCard: cardToStore(d), a2aInterface: d.iface, remoteAuth: d.auth, remoteProjectId: null,
+    };
+  }
+
+  /** Columns of an EdgeMind Agent API agent: checks the token with GET /info, and the peer's project. */
+  async function legacyFields(body: any, existing: AgentRow | undefined, rawUrl: unknown, cred: string | null): Promise<Record<string, unknown>> {
+    const url = normalizeRemoteUrl(rawUrl);
+    let proj: string | null = existing?.remoteProjectId ?? null;
+    if (body.remoteProjectId !== undefined) {
+      const p = body.remoteProjectId === null ? "" : String(body.remoteProjectId).trim();
+      if (p && !/^[0-9a-f-]{36}$/i.test(p)) throw new BadInput("對方的專案 ID 格式錯誤");
+      proj = p || null;
     }
-    // local-only settings do not apply to a remote agent
-    out.projectId = null;
-    out.modelId = null;
-    out.permissionMode = null;
-    out.remoteProjectId = null;
-    return out;
-  };
+    if (!cred) throw new BadInput("請輸入遠端的 Agent API token");
+    let info;
+    try {
+      info = await client.legacy.info(url, cred);
+    } catch (e) {
+      throw new BadInput(`無法使用遠端 Agent API：${(e as Error).message}`);
+    }
+    if (proj && !info.projects?.some((p) => p.id === proj)) throw new BadInput("遠端沒有這個專案 ID");
+    return { remoteUrl: url, remoteProtocol: "edgemind", remoteProjectId: proj, a2aSkill: null, a2aCard: null, a2aInterface: null, remoteAuth: null };
+  }
 
   /** Remote tasks of these agents that may be waiting on the owner. */
   async function waitingRemote(c: Ctx, list: AgentRow[]) {
@@ -201,7 +273,10 @@ export function mountRemoteAgents(app: Hono<HonoEnv>, deps: AppDeps): ConsoleHoo
     ].filter((x) => !x.runId.startsWith(INLINE)).slice(0, 25);
   }
 
-  const remoteInbox: ConsoleHooks["remoteInbox"] = async (c, list) => {
+  const remoteInbox: ConsoleHooks["remoteInbox"] = async (c, all) => {
+    const legacyItems = Promise.all(all.filter((a) => protocolOf(a) === "edgemind").map((a) => client.legacy.inbox(c, a)));
+    const list = all.filter((a) => protocolOf(a) === "a2a");
+    if (!list.length) return (await legacyItems).flat();
     const byId = new Map(list.map((a) => [a.id, a]));
     const items = await Promise.all((await waitingRemote(c, list)).map(async (w) => {
       const a = byId.get(w.agentId)!;
@@ -221,7 +296,7 @@ export function mountRemoteAgents(app: Hono<HonoEnv>, deps: AppDeps): ConsoleHoo
         return [];
       }
     }));
-    return items.flat();
+    return [...(await legacyItems).flat(), ...items.flat()];
   };
 
   app.post("/console/remote-approvals", async (c) => {
@@ -234,6 +309,14 @@ export function mountRemoteAgents(app: Hono<HonoEnv>, deps: AppDeps): ConsoleHoo
     const decision = body.decision as ApprovalDecision | undefined;
     if (!answer && !["allow_once", "allow_conversation", "deny"].includes(decision as string)) throw new BadInput("請提供 answer 或 decision");
     const word = decision === "allow_conversation" ? "approve_conversation" : decision === "deny" ? "deny" : "approve";
+    if (protocolOf(a) === "edgemind") {
+      if (typeof body.toolCallId !== "string" || !body.toolCallId) throw new BadInput("缺少 runId 或 toolCallId");
+      try {
+        return c.json(await client.legacy.decide(c, a, body.runId, body.toolCallId, answer ? { answer } : { decision }));
+      } catch (e) {
+        throw new BadInput((e as Error).message);
+      }
+    }
     try {
       const cl = await client.clientFor(c, a);
       const t = await cl.getTask(body.runId, 0);

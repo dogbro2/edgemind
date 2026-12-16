@@ -47,7 +47,7 @@
 遠端 Agent 走開放標準 **A2A（Agent2Agent）協定**，不是 EdgeMind 專用介面：任何發布 Agent Card、支援 A2A 1.0 或 0.3（JSON-RPC 或 HTTP+JSON）的 agent 都能加進主控臺，另一個 EdgeMind 部署也是用同一個協定。用法和本機 Agent 一樣：派發任務、相依任務、加入群組、批准收件匣。
 
 1. 取得對方的網址與憑證。對方是 EdgeMind：在對方的 設定 → A2A 開啟 A2A，產生一個 `em_…` token。其他 agent：依它的文件取得 token 或 API key（不需要認證的 agent 可留空）。
-2. 主控臺 → Agent → 新增 Agent → 類型選「遠端（任何 A2A agent）」，填對方網址（網站網址或 Agent Card 網址皆可），按「讀取」看對方的名稱、協定版本、認證方式與 skills，填憑證、選 skill（選填）後儲存。
+2. 主控臺 → Agent → 新增 Agent → 類型選「遠端」，協定選「自動」或「A2A」，填對方網址（網站網址或 Agent Card 網址皆可），按「讀取」看對方的名稱、協定版本、認證方式與 skills，填憑證、選 skill（選填）後儲存。
 3. 儲存時會讀 Agent Card（`/.well-known/agent-card.json`，找不到再試網址根目錄與舊版的 `agent.json`），依卡片的順序選第一個我們支援的介面，再用一次不會產生任何副作用的 `GetTask` 驗證憑證。
 4. 憑證以 AES-256-GCM 加密存放（AAD `agent:{id}:token`），介面只顯示前後幾碼；備份時與其他密鑰一樣以備份密碼重新加密。
 
@@ -62,7 +62,31 @@
 - **花費**：記在對方那邊，不計入這邊的 Agent 卡片。
 - **網址**：必須是 `https://`（本機開發可用 `http://localhost`）。
 
-這個部署本身也可以被其他 A2A 用戶端使用，見 [docs/a2a.md](a2a.md)。主控臺代為回覆遠端項目：`POST /api/console/remote-approvals`；讀取 Agent Card 預覽：`POST /api/console/a2a/discover`。
+這個部署本身也可以被其他 A2A 用戶端使用，見 [docs/a2a.md](a2a.md)。
+
+### 兩種協定
+
+遠端 Agent 可以用兩種協定連線，每個 Agent 各自記錄：
+
+- **A2A**（建議）：任何 A2A agent，包括開啟了 A2A 的 EdgeMind。
+- **EdgeMind Agent API**（舊版）：只適用於另一個 EdgeMind 部署（`/api/agent-api/v1`），對方不必開啟 A2A（Agent API 預設開啟）。可指定「對方的專案 ID」，遠端任務會在那個專案裡執行。
+
+新增時協定選「自動」：先讀對方的 Agent Card，讀不到（例如對方沒開 A2A）再試 EdgeMind Agent API，記下偵測到的協定。升級前建立的遠端 Agent 都是 EdgeMind Agent API，會繼續走舊 API，不會自動改成 A2A；要改用 A2A，請在對方開啟 A2A 後編輯 Agent 把協定切換成「A2A」（切換時會重新驗證）。兩種協定用的是同一個 `em_…` token。
+
+### EdgeMind Agent API（舊版）
+
+所有請求帶 `Authorization: Bearer em_…`，不需要 Cookie 或 CSRF。對方在 設定 → A2A 關閉「啟用 EdgeMind Agent API」時一律回 404。
+
+| 方法與路徑 | 說明 |
+|---|---|
+| `GET /api/agent-api/v1/info` | 版本與專案清單（驗證 token 用） |
+| `POST /api/agent-api/v1/runs` | `{ prompt, title?, projectId?, conversationId? }` 開新對話或接續 API 對話，背景執行；對話仍在執行時回 409 |
+| `GET /api/agent-api/v1/runs/:id` | `{ status, finalText, error, pendingApprovals }` |
+| `POST /api/agent-api/v1/runs/:id/stop` | 停止 |
+| `GET /api/agent-api/v1/approvals` | API 對話中等待批准的工具呼叫與提問 |
+| `POST /api/agent-api/v1/runs/:id/approvals` | `{ toolCallId, decision }` 或 `{ toolCallId, answer }` |
+
+安全範圍：只能存取 token 開啟的對話（`conversations.origin` 為 `agent-api` 或 `a2a`），無法讀取或插話到擁有者的其他對話。Token 管理：`GET/POST /api/settings/agent-api/tokens`、`DELETE /api/settings/agent-api/tokens/:id`（`/api/settings/a2a/tokens` 的別名）。主控臺代為回覆遠端項目：`POST /api/console/remote-approvals`；讀取 Agent Card 預覽：`POST /api/console/a2a/discover`。
 
 ## 批准與花費
 

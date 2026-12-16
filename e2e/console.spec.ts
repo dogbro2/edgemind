@@ -50,6 +50,8 @@ test("console: agents, task dispatch and a group chat", async ({ page }) => {
 
   await page.goto("/settings?tab=a2a");
   await page.getByRole("switch", { name: "啟用 A2A" }).click();
+  // the legacy EdgeMind Agent API stays on by default, with its own switch
+  await expect(page.getByRole("switch", { name: "啟用 EdgeMind Agent API" })).toBeChecked();
   await expect(page.getByText("/.well-known/agent-card.json")).toBeVisible();
   await page.getByRole("button", { name: "產生 token" }).click();
   await expect(page.getByText("只會顯示這一次")).toBeVisible();

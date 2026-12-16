@@ -21,6 +21,7 @@ import { mountSchedules } from "./routes/schedules";
 import { mountUsage } from "./routes/usage";
 import { mountBackup } from "./routes/backup";
 import { mountConsole } from "./routes/console";
+import { mountAgentApi } from "./routes/agent-api";
 import { mountA2AServer } from "./a2a/server";
 import { mountRemoteAgents } from "./console/remote";
 import { idleTick } from "./scheduler/hint";
@@ -142,6 +143,7 @@ export function createApp(deps: AppDeps) {
   mountMcp(app, deps);
   mountMemory(app, deps);
   mountSecrets(app);
+  mountAgentApi(app, chatApi); // legacy EdgeMind Agent API, kept alongside A2A
   mountA2AServer(app, chatApi);
   const orchestrator = mountConsole(app, chatApi, deps, mountRemoteAgents(app, deps));
   // Every dispatcher tick that reaches the database also advances 主控臺 tasks and group chats (safety net for runs
