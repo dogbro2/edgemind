@@ -17,6 +17,11 @@ export const BACKUP_FORMAT = "edgemind-backup";
 export const BACKUP_FORMAT_VERSION = 1;
 /** Text the user must type to confirm a replace-mode restore (wipes current data first). */
 export const BACKUP_REPLACE_CONFIRM = "清除並還原";
+/**
+ * The confirmation phrase in each UI language. The server always accepts the zh-TW phrase (older clients, scripts)
+ * and also the one of the request's language.
+ */
+export const BACKUP_REPLACE_CONFIRM_BY_LOCALE: Readonly<Record<string, string>> = { "zh-TW": BACKUP_REPLACE_CONFIRM, en: "ERASE AND RESTORE" };
 export const BACKUP_MIN_PASSPHRASE = 8;
 /** Max JSON bytes of rows sent in one import request (Vercel caps request bodies at 4.5 MB). */
 export const BACKUP_IMPORT_BATCH_BYTES = 1_500_000;

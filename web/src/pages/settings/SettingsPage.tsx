@@ -16,7 +16,7 @@ import { useSearchParams } from "react-router-dom";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { KnowledgeBase } from "@/components/KnowledgeBase";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { api } from "@/lib/api";
+import { api, saveDeploymentLocale } from "@/lib/api";
 import { useWorkspace } from "@/lib/workspace";
 import { ProviderDialog } from "./ProviderDialog";
 import { ModelsDialog } from "./ModelsDialog";
@@ -97,7 +97,10 @@ function LanguageCard() {
         <CardDescription>{t("settings.languageDescription")}</CardDescription>
       </CardHeader>
       <CardContent>
-        <NativeSelect className="w-56" aria-label="Language" value={getLocale()} onChange={(e) => isLocale(e.target.value) && e.target.value !== getLocale() && setLocale(e.target.value)}>
+        <NativeSelect className="w-56" aria-label="Language" value={getLocale()} onChange={(e) => {
+          const v = e.target.value;
+          if (isLocale(v) && v !== getLocale()) void saveDeploymentLocale(v).then(() => setLocale(v));
+        }}>
           {LOCALES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
         </NativeSelect>
       </CardContent>

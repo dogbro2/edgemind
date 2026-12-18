@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { AlertTriangle, Download, Loader2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import {
-  BACKUP_MIN_PASSPHRASE, BACKUP_REPLACE_CONFIRM, readBackupManifest, runBackupExport, runBackupImport,
+  BACKUP_MIN_PASSPHRASE, BACKUP_REPLACE_CONFIRM, BACKUP_REPLACE_CONFIRM_BY_LOCALE, readBackupManifest, runBackupExport, runBackupImport,
   type ArchiveReader, type BackupCheckResponse, type BackupImportMode, type BackupManifest, type BackupProgress, type ImportResult,
 } from "@edgemind/shared";
 import { Button } from "@/components/ui/button";
@@ -159,6 +159,7 @@ function ImportCard() {
   const [reading, setReading] = useState(false);
   const [mode, setMode] = useState<BackupImportMode>("merge");
   const [confirmText, setConfirmText] = useState("");
+  const confirmPhrase = BACKUP_REPLACE_CONFIRM_BY_LOCALE[getLocale()] ?? BACKUP_REPLACE_CONFIRM;
   const [pass, setPass] = useState("");
   const [withSecrets, setWithSecrets] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -186,7 +187,7 @@ function ImportCard() {
 
   async function run() {
     if (!loaded) return;
-    if (mode === "replace" && confirmText !== BACKUP_REPLACE_CONFIRM) return toast.error(t("backupSettings.typeToConfirm", { BACKUP_REPLACE_CONFIRM }));
+    if (mode === "replace" && confirmText !== confirmPhrase) return toast.error(t("backupSettings.typeToConfirm", { BACKUP_REPLACE_CONFIRM: confirmPhrase }));
     const secrets = !!loaded.manifest.secrets && withSecrets;
     if (secrets && !pass) return toast.error(t("backupSettings.enterTheBackupPasswordOr"));
     setBusy(true);
@@ -264,7 +265,7 @@ function ImportCard() {
                 </fieldset>
                 {mode === "replace" && (
                   <div className="max-w-sm space-y-1.5 rounded-md border border-destructive/40 p-3">
-                    <Label htmlFor="bk-confirm">{t("backupSettings.thisCantBeUndoneType", { BACKUP_REPLACE_CONFIRM })}</Label>
+                    <Label htmlFor="bk-confirm">{t("backupSettings.thisCantBeUndoneType", { BACKUP_REPLACE_CONFIRM: confirmPhrase })}</Label>
                     <Input id="bk-confirm" value={confirmText} onChange={(e) => setConfirmText(e.target.value)} disabled={busy} />
                   </div>
                 )}
@@ -277,7 +278,7 @@ function ImportCard() {
                   </div>
                 )}
                 <div className="flex flex-wrap items-center gap-3">
-                  <Button variant={mode === "replace" ? "destructive" : "default"} onClick={run} disabled={busy || (mode === "replace" && confirmText !== BACKUP_REPLACE_CONFIRM)}>
+                  <Button variant={mode === "replace" ? "destructive" : "default"} onClick={run} disabled={busy || (mode === "replace" && confirmText !== confirmPhrase)}>
                     {busy && <Loader2 className="animate-spin" />} {t("backupSettings.startRestore")}
                   </Button>
                   {busy && <span className="text-xs text-muted-foreground">{progressText(progress)}</span>}

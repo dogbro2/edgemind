@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_LOCALE, format, getLocale, loadLocale, savedLocale, setLocale, t, translateText, type MessageKey } from "./index";
+import { DEFAULT_LOCALE, format, getLocale, hasSavedLocale, loadLocale, localeHeaders, savedLocale, setLocale, t, translateText, type MessageKey } from "./index";
 import zhTW from "./locales/zh-TW";
 import en, { textTranslations } from "./locales/en";
 
@@ -89,5 +89,19 @@ describe("locale files", () => {
 
   it("server-text patterns keep their placeholders", () => {
     for (const [zh, out] of Object.entries(textTranslations)) expect(placeholders(out), zh).toEqual(placeholders(zh));
+  });
+});
+
+describe("server locale header", () => {
+  const storage = (v: string | null) => ({ getItem: () => v, setItem: () => {}, removeItem: () => {} });
+  it("sends X-EdgeMind-Locale only after the user picked a language in this browser", () => {
+    vi.stubGlobal("localStorage", storage(null));
+    expect(hasSavedLocale()).toBe(false);
+    expect(localeHeaders()).toEqual({});
+    vi.stubGlobal("localStorage", storage("en"));
+    expect(hasSavedLocale()).toBe(true);
+    expect(localeHeaders()).toEqual({ "X-EdgeMind-Locale": "en" });
+    vi.stubGlobal("localStorage", storage("xx"));
+    expect(localeHeaders()).toEqual({});
   });
 });

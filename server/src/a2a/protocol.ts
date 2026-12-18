@@ -1,3 +1,4 @@
+import { errorText, lmsg, type Locale, LocalizedError, Msg } from "../i18n";
 /**
  * A2A (Agent2Agent) protocol, the parts EdgeMind speaks: data model, wire dialects, error codes.
  *
@@ -85,14 +86,14 @@ export function httpStatusOf(code: number): number {
   return 400;
 }
 
-export class A2AError extends Error {
-  constructor(public code: number, message: string, public httpStatus?: number) {
+export class A2AError extends LocalizedError {
+  constructor(public code: number, message: string | Msg, public httpStatus?: number) {
     super(message);
   }
   /** JSON-RPC error object; `data` carries a google.rpc.ErrorInfo for the A2A-specific codes. */
-  toJsonRpc() {
+  toJsonRpc(locale?: Locale) {
     const reason = ERROR_REASON[this.code];
-    return { code: this.code, message: this.message, ...(reason ? { data: [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason, domain: "a2a-protocol.org" }] } : {}) };
+    return { code: this.code, message: locale ? errorText(locale, this) : this.message, ...(reason ? { data: [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason, domain: "a2a-protocol.org" }] } : {}) };
   }
 }
 
@@ -166,7 +167,7 @@ export function normSendResult(r: any): SendResult {
     if (r.kind === "message" || (r.messageId && r.parts && !r.status)) return { message: normMessage(r) };
     if (r.kind === "task" || r.status) return { task: normTask(r) };
   }
-  throw new A2AError(ERR.invalidAgentResponse, "對方的 SendMessage 回應既不是 Task 也不是 Message");
+  throw new A2AError(ERR.invalidAgentResponse, lmsg("a2a.theAgentsSendmessageResponseIs"));
 }
 
 function part03(p: Part): Record<string, unknown> {

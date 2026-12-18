@@ -9,6 +9,7 @@
 import {
   A2AError, ERR, message03, normSendResult, normTask, type A2AVersion, type Binding, type Message, type SendResult, type Task,
 } from "./protocol";
+import { lmsg, MsgList, tz, type Msg } from "../i18n";
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 export interface A2AInterface { url: string; binding: Binding; version: A2AVersion; tenant?: string }
@@ -28,17 +29,17 @@ const TIMEOUT_MS = 20_000;
 const CARD_TIMEOUT_MS = 10_000;
 
 /** https URL (http only for localhost, for development); no credentials or fragment. */
-export function normalizeAgentUrl(raw: unknown, what = "網址"): string {
-  if (typeof raw !== "string" || !raw.trim()) throw new A2AError(ERR.invalidParams, `請輸入${what}`);
+export function normalizeAgentUrl(raw: unknown, what: string | Msg = lmsg("a2a.url")): string {
+  if (typeof raw !== "string" || !raw.trim()) throw new A2AError(ERR.invalidParams, lmsg("a2a.enterThe", { what }));
   let u: URL;
   try {
     u = new URL(raw.trim());
   } catch {
-    throw new A2AError(ERR.invalidParams, `${what}格式錯誤`);
+    throw new A2AError(ERR.invalidParams, lmsg("a2a.theIsMalformed", { what }));
   }
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
-  if (u.protocol !== "https:" && !(u.protocol === "http:" && local)) throw new A2AError(ERR.invalidParams, `${what}必須是 https://`);
-  if (u.username || u.password) throw new A2AError(ERR.invalidParams, `${what}不可包含帳號密碼`);
+  if (u.protocol !== "https:" && !(u.protocol === "http:" && local)) throw new A2AError(ERR.invalidParams, lmsg("a2a.theMustBeHttps", { what }));
+  if (u.username || u.password) throw new A2AError(ERR.invalidParams, lmsg("a2a.theMustNotContainA", { what }));
   u.hash = "";
   const s = u.toString();
   return u.search ? s : s.replace(/\/+$/, "");
@@ -50,7 +51,7 @@ async function fetchWithTimeout(f: Fetch, url: string, init: RequestInit, ms: nu
   try {
     return await f(url, { ...init, signal: ctl.signal });
   } catch (e) {
-    throw new A2AError(0, (e as Error).name === "AbortError" ? "連線逾時" : `無法連線：${(e as Error).message}`);
+    throw new A2AError(0, (e as Error).name === "AbortError" ? lmsg("a2a.connectionTimedOut") : lmsg("common.couldntConnect", { e }));
   } finally {
     clearTimeout(timer);
   }
@@ -102,14 +103,14 @@ export function chooseInterface(card: any): A2AInterface {
     if (!binding || !version || typeof d.url !== "string") continue;
     let url: string;
     try {
-      url = normalizeAgentUrl(d.url, "Agent 端點");
+      url = normalizeAgentUrl(d.url, lmsg("a2a.agentEndpoint"));
     } catch {
       continue;
     }
     return { url, binding, version, ...(typeof d.tenant === "string" && d.tenant ? { tenant: d.tenant } : {}) };
   }
-  const seen = declared.map((d) => `${String(d.binding)} ${String(d.version)}`).join("、") || "沒有宣告任何介面";
-  throw new A2AError(ERR.unsupported, `這個 Agent 沒有我們支援的介面（支援 JSON-RPC / HTTP+JSON，A2A 1.0 或 0.3；對方：${seen}）`);
+  const seen = declared.map((d) => `${String(d.binding)} ${String(d.version)}`).join("、") || lmsg("a2a.noInterfacesDeclared");
+  throw new A2AError(ERR.unsupported, lmsg("a2a.thisAgentHasNoInterface", { seen }));
 }
 
 /** How the card asks clients to authenticate. */
@@ -132,11 +133,11 @@ export function chooseAuth(card: any): { auth: A2AAuth; note: string | null } {
       if (where === "header" || where === "query") return { auth: { type: "apiKey", name: key.name, in: where }, note: null };
     }
     if ((s.oauth2SecurityScheme || s.type === "oauth2" || s.openIdConnectSecurityScheme || s.type === "openIdConnect") && !fallback) {
-      fallback = { auth: { type: "bearer" }, note: "對方使用 OAuth / OpenID：請貼上 access token（會以 Bearer 送出；過期後需要更新）" };
+      fallback = { auth: { type: "bearer" }, note: tz("a2a.theAgentUsesOauthOpenid") };
     }
   }
   if (fallback) return fallback;
-  throw new A2AError(ERR.unsupported, `不支援對方要求的認證方式（${names.join("、")}）；支援 Bearer、API Key、OAuth access token`);
+  throw new A2AError(ERR.unsupported, lmsg("a2a.theAuthenticationTheAgentRequires", { names: names.join("、") }));
 }
 
 function summarize(card: any): CardSummary {
@@ -152,8 +153,8 @@ function summarize(card: any): CardSummary {
 }
 
 export async function discover(f: Fetch, rawUrl: string, credential?: string | null): Promise<Discovery> {
-  const url = normalizeAgentUrl(rawUrl, "Agent 網址");
-  const tried: string[] = [];
+  const url = normalizeAgentUrl(rawUrl, lmsg("common.agentUrl"));
+  const tried: (string | Msg)[] = [];
   for (const cardUrl of cardCandidates(url)) {
     let res = await fetchWithTimeout(f, cardUrl, { headers: { accept: "application/json" } }, CARD_TIMEOUT_MS).catch((e) => {
       tried.push(`${cardUrl}：${(e as Error).message}`);
@@ -170,14 +171,14 @@ export async function discover(f: Fetch, rawUrl: string, credential?: string | n
     }
     const card = await res.json().catch(() => null);
     if (!card || typeof card !== "object" || typeof (card as any).name !== "string") {
-      tried.push(`${cardUrl}：不是 Agent Card`);
+      tried.push(lmsg("a2a.notAnAgentCard", { cardUrl }));
       continue;
     }
     const iface = chooseInterface(card);
     const { auth, note } = chooseAuth(card);
     return { cardUrl, card: card as Record<string, unknown>, summary: summarize(card), iface, auth, authNote: note };
   }
-  throw new A2AError(ERR.invalidParams, `找不到 Agent Card（${tried.join("；")}）`);
+  throw new A2AError(ERR.invalidParams, lmsg("a2a.agentCardNotFound", { tried: new MsgList(tried, "；") }));
 }
 
 // ---------------------------------------------------------------- calls
@@ -221,15 +222,15 @@ export class A2AClient {
     } catch {
       data = undefined;
     }
-    if (res.status === 401 || res.status === 403) throw new A2AError(res.status, `對方拒絕認證（HTTP ${res.status}）：${data?.error?.message ?? data?.message ?? "token 無效或沒有權限"}`);
+    if (res.status === 401 || res.status === 403) throw new A2AError(res.status, lmsg("a2a.theAgentRejectedTheCredentials", { status: res.status, error: data?.error?.message ?? data?.message ?? lmsg("a2a.tokenInvalidOrNoPermission") }));
     return { res, data };
   }
 
   private async rpc(method: string, params: unknown): Promise<any> {
     const { res, data } = await this.http("POST", this.iface.url, { jsonrpc: "2.0", id: crypto.randomUUID(), method, params });
-    if (data?.error) throw new A2AError(Number(data.error.code) || ERR.internal, String(data.error.message ?? "對方回傳錯誤"));
-    if (!res.ok) throw new A2AError(ERR.internal, `對方回應 HTTP ${res.status}`);
-    if (!data || !("result" in data)) throw new A2AError(ERR.invalidAgentResponse, "對方的回應不是 JSON-RPC 結果");
+    if (data?.error) throw new A2AError(Number(data.error.code) || ERR.internal, data.error.message != null ? String(data.error.message) : lmsg("a2a.theAgentReturnedAnError"));
+    if (!res.ok) throw new A2AError(ERR.internal, lmsg("a2a.theAgentRespondedWithHttp", { status: res.status }));
+    if (!data || !("result" in data)) throw new A2AError(ERR.invalidAgentResponse, lmsg("a2a.theAgentsResponseIsntA"));
     return data.result;
   }
 
@@ -248,7 +249,7 @@ export class A2AClient {
         CONTENT_TYPE_NOT_SUPPORTED: ERR.contentType, VERSION_NOT_SUPPORTED: ERR.versionNotSupported, PUSH_NOTIFICATION_NOT_SUPPORTED: ERR.pushNotSupported,
       };
       const code = (reason && byReason[reason]) || (res.status === 404 ? ERR.taskNotFound : res.status === 409 ? ERR.unsupported : res.status >= 500 ? ERR.internal : ERR.invalidParams);
-      throw new A2AError(code, String(data?.error?.message ?? data?.message ?? data?.detail ?? `對方回應 HTTP ${res.status}`));
+      throw new A2AError(code, (data?.error?.message ?? data?.message ?? data?.detail) != null ? String(data?.error?.message ?? data?.message ?? data?.detail) : lmsg("a2a.theAgentRespondedWithHttp", { status: res.status }));
     }
     return data;
   }

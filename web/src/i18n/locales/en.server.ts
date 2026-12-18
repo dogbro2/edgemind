@@ -51,6 +51,16 @@ export const textTranslations: Record<string, string> = {
   "（超過 64 字元）": " (over 64 characters)",
   "（不能包含 {chars}）": " (can't contain {chars})",
 
+  "空白": "spaces",
+
+  // ---- permission decisions (server/src/agent/permissions.ts, shown with tool approvals) ----
+  "唯讀（Plan）模式只允許讀取類工具": "Read-only (Plan) mode only allows read tools",
+  "自訂規則（{scope}）：{action}": "Custom rule ({scope}): {action}",
+  "自訂模式未設定此工具，套用「一般」預設": "Custom mode doesn't set this tool; using the Normal default",
+  "權限模式「{mode}」對{risk}類工具的預設": "Default of permission mode “{mode}” for {risk} tools",
+  "規則（{scope}）：{action}": "Rule ({scope}): {action}",
+  "本對話已允許此工具": "This tool is allowed for this conversation",
+
   // ---- auth / CSRF ----
   "來源不符（Origin）": "Origin mismatch",
   "CSRF 驗證失敗，請重新整理頁面": "CSRF check failed; reload the page",

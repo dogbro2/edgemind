@@ -5,7 +5,7 @@
 import { Zip, ZipDeflate, ZipPassThrough, unzipSync } from "fflate";
 import type { ArchiveReader, ArchiveWriter, BackupTransport } from "@edgemind/shared";
 import { api, ApiError, csrfHeaders } from "./api";
-import { t } from "@/i18n";
+import { t, localeHeaders } from "@/i18n";
 
 export const browserTransport: BackupTransport = {
   post: <T,>(path: string, body: unknown) => api<T>(path, { method: "POST", body }),
@@ -16,7 +16,7 @@ export const browserTransport: BackupTransport = {
     return new Uint8Array(await res.arrayBuffer());
   },
   async downloadViaProxy(key) {
-    const res = await fetch(`/api/backup/export/object?key=${encodeURIComponent(key)}`, { credentials: "same-origin" });
+    const res = await fetch(`/api/backup/export/object?key=${encodeURIComponent(key)}`, { credentials: "same-origin", headers: localeHeaders() });
     if (res.status === 404) return null;
     if (!res.ok) throw new ApiError(res.status, "http_error", t("backup.fileDownloadFailedHttp", { status: res.status }));
     return new Uint8Array(await res.arrayBuffer());

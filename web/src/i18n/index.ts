@@ -50,6 +50,26 @@ export function savedLocale(): Locale {
   }
 }
 
+/** True when the user picked a language in this browser (otherwise the deployment's choice may be adopted). */
+export function hasSavedLocale(): boolean {
+  try {
+    return isLocale(typeof localStorage !== "undefined" ? localStorage.getItem(LOCALE_STORAGE_KEY) : null);
+  } catch {
+    return false;
+  }
+}
+
+/** Header name the server reads for the language of its messages (server/src/i18n). */
+export const LOCALE_HEADER = "X-EdgeMind-Locale";
+
+/**
+ * `{ "X-EdgeMind-Locale": … }` once the user picked a language in this browser; nothing otherwise, so the server
+ * falls back to the deployment setting (absent ⇒ zh-TW) exactly as it would for any other client.
+ */
+export function localeHeaders(): Record<string, string> {
+  return hasSavedLocale() ? { [LOCALE_HEADER]: savedLocale() } : {};
+}
+
 /** Activates a locale (loads its dictionary if needed). Falls back to zh-TW if the dictionary can't be loaded. */
 export async function loadLocale(locale: Locale): Promise<void> {
   if (locale === DEFAULT_LOCALE) {
@@ -72,7 +92,10 @@ export async function loadLocale(locale: Locale): Promise<void> {
   if (typeof document !== "undefined") document.documentElement.lang = LOCALES.find((l) => l.id === current)!.htmlLang;
 }
 
-/** Saves the preference and reloads, so every string (module-level tables included) is rebuilt in the new language. */
+/**
+ * Saves the preference and reloads, so every string (module-level tables included) is rebuilt in the new language.
+ * (The Settings page also stores it on the server first: see `saveDeploymentLocale` in lib/api.ts.)
+ */
 export function setLocale(locale: Locale): void {
   try {
     if (locale === DEFAULT_LOCALE) localStorage.removeItem(LOCALE_STORAGE_KEY);

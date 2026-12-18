@@ -9,6 +9,7 @@ import type { Database } from "../db/client";
 import { secrets } from "../db/schema";
 import { decryptSecret, encryptSecret, maskSecret } from "../lib/crypto";
 import { BadInput } from "../lib/errors";
+import { lmsg, Msg, MsgList } from "../i18n";
 
 export type SecretRow = typeof secrets.$inferSelect;
 
@@ -32,10 +33,10 @@ export function toSecretDTO(r: SecretRow): SecretDTO {
  */
 export function normalizeDomains(v: unknown): string[] {
   if (v === undefined || v === null) return [];
-  if (!Array.isArray(v) && typeof v !== "string") throw new BadInput("allowedDomains 必須是網域陣列");
+  if (!Array.isArray(v) && typeof v !== "string") throw new BadInput(lmsg("secrets.alloweddomainsMustBeAnArray"));
   const { domains, errors } = parseAllowedDomains(v);
-  if (errors.length) throw new BadInput(errors.join("；"));
-  if (domains.length > MAX_DOMAINS) throw new BadInput(`最多 ${MAX_DOMAINS} 個網域`);
+  if (errors.length) throw new BadInput(lmsg("secrets.domainErrors", { list: new MsgList(errors.map(domainProblem), lmsg("secrets.domainErrorSep")) }));
+  if (domains.length > MAX_DOMAINS) throw new BadInput(lmsg("secrets.atMostDomains", { n: MAX_DOMAINS }));
   return domains;
 }
 
@@ -47,14 +48,36 @@ export function hostAllowed(host: string, patterns: string[]): boolean {
 /** Same normalization as the settings UI (NFKC, invisible characters removed, trimmed), so the stored name is exactly what the list shows. */
 function validateName(v: unknown): string {
   const { name, error } = normalizeSecretName(v);
-  if (error) throw new BadInput(error);
+  if (error) throw new BadInput(nameProblem(name, error));
   return name;
 }
 
+/**
+ * The shared validator (also used by the settings UI) returns zh-TW text; rebuild the same message from the catalog so
+ * API callers get it in the deployment's language. zh-TW renders byte-identical to `error` (falls back to it if not).
+ */
+function nameProblem(name: string, error: string): string | Msg {
+  let m: Msg;
+  if (!name) m = lmsg("secrets.enterANameEG");
+  else {
+    const bad = [...new Set([...name].filter((ch) => !/[A-Za-z0-9_]/.test(ch)))].map((ch) => (/\s/.test(ch) ? lmsg("secrets.nameCharSpace") : lmsg("secrets.nameCharQuoted", { ch })));
+    const why = bad.length ? lmsg("secrets.nameCannotContain", { chars: new MsgList(bad, lmsg("secrets.nameCharSep")) }) : /^[0-9]/.test(name) ? lmsg("secrets.nameStartsWithDigit") : name.length > 64 ? lmsg("secrets.nameTooLong") : "";
+    m = lmsg("secrets.nameRules", { why });
+  }
+  return m.toString() === error ? m : error;
+}
+
+function domainProblem(raw: string): string | Msg {
+  const inv = /^無效的網域：([\s\S]*)（請填主機名稱，例如 api\.e2b\.app 或 \*\.example\.com）$/.exec(raw);
+  const wide = /^萬用字元網域太寬：([\s\S]*)（至少要像 \*\.example\.com）$/.exec(raw);
+  const m = inv ? lmsg("secrets.invalidDomain", { d: inv[1] }) : wide ? lmsg("secrets.wildcardDomainTooBroad", { d: wide[1] }) : null;
+  return m && m.toString() === raw ? m : raw;
+}
+
 function validateValue(v: unknown): string {
-  if (typeof v !== "string" || !v.length) throw new BadInput("請輸入密鑰值");
-  if (v.length > MAX_VALUE) throw new BadInput(`密鑰值過長（上限 ${MAX_VALUE} 字元）`);
-  if (v.length < 4) throw new BadInput("密鑰值至少 4 個字元（太短的值無法可靠地從回應中遮蔽）");
+  if (typeof v !== "string" || !v.length) throw new BadInput(lmsg("secrets.enterTheSecretValue"));
+  if (v.length > MAX_VALUE) throw new BadInput(lmsg("secrets.theSecretValueIsToo", { n: MAX_VALUE }));
+  if (v.length < 4) throw new BadInput(lmsg("secrets.theSecretValueNeedsAt"));
   return v;
 }
 
@@ -68,7 +91,7 @@ export async function createSecret(database: Database, key: Uint8Array, body: an
   const allowedDomains = normalizeDomains(body?.allowedDomains);
   const description = String(body?.description ?? "").trim().slice(0, 500);
   const [dup] = await database.db.select({ id: secrets.id }).from(secrets).where(eq(secrets.name, name)).limit(1);
-  if (dup) throw new BadInput(`已有名為 ${name} 的密鑰`);
+  if (dup) throw new BadInput(lmsg("secrets.aSecretNamedAlreadyExists", { name }));
   const id = crypto.randomUUID();
   const [row] = await database.db.insert(secrets).values({
     id, name, valueEnc: await encryptSecret(value, key, aadOf(id)), valuePreview: maskSecret(value), allowedDomains, description,
@@ -84,7 +107,7 @@ export async function updateSecret(database: Database, key: Uint8Array, id: stri
     const name = validateName(body.name);
     if (name !== cur.name) {
       const [dup] = await database.db.select({ id: secrets.id }).from(secrets).where(eq(secrets.name, name)).limit(1);
-      if (dup) throw new BadInput(`已有名為 ${name} 的密鑰`);
+      if (dup) throw new BadInput(lmsg("secrets.aSecretNamedAlreadyExists", { name }));
     }
     patch.name = name;
   }

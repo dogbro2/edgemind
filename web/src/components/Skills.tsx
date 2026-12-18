@@ -12,7 +12,10 @@ import { Switch } from "@/components/ui/switch";
 import { ConfirmDialog, PromptDialog } from "@/components/PromptDialog";
 import { api, apiUpload } from "@/lib/api";
 import { useWorkspace } from "@/lib/workspace";
-import { t, translateText } from "@/i18n";
+import { localeHeaders, t, translateText } from "@/i18n";
+
+/** "Imported, with automatic fixes: …" notes come back in skipped[] too (server text: zh-TW 已匯入… or English Imported, …). */
+const isFixNote = (reason: string) => reason.startsWith("已匯入") || reason.startsWith("Imported,");
 
 const SOURCE: Record<string, string> = { upload: t("skills.zipUpload"), editor: t("skills.editor"), github: "GitHub", model: t("skills.createdByModel") };
 const fmtSize = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 ** 2).toFixed(1)} MB`);
@@ -20,7 +23,7 @@ const TEXT_RE = /\.(md|markdown|txt|py|js|ts|mjs|cjs|sh|json|ya?ml|toml|csv|html
 
 function reportImport(r: SkillImportResult) {
   if (r.imported.length) toast.success(t("skills.importedSkills", { importedCount: r.imported.length, v: r.imported.map((s) => s.name).join(t("common.listSeparator")) }));
-  for (const s of r.skipped) (s.reason.startsWith("已匯入") ? toast.message : toast.error)(t("common.labelValue", { label: s.name, value: translateText(s.reason) }));
+  for (const s of r.skipped) (isFixNote(s.reason) ? toast.message : toast.error)(t("common.labelValue", { label: s.name, value: translateText(s.reason) }));
   if (!r.imported.length && !r.skipped.length) toast.error(t("skills.noSkillsWereImported"));
 }
 
@@ -235,7 +238,7 @@ function SkillEditor({ id, onClose, onSaved, onCreated }: { id: string | null; o
     }
     setLoadingFile(true);
     try {
-      const res = await fetch(`/api/skills/${skill.id}/file?path=${encodeURIComponent(p)}`, { credentials: "same-origin" });
+      const res = await fetch(`/api/skills/${skill.id}/file?path=${encodeURIComponent(p)}`, { credentials: "same-origin", headers: localeHeaders() });
       if (!res.ok) throw new Error(t("skills.readFailedHttp", { status: res.status }));
       const body = await res.text();
       setPath(p);

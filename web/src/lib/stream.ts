@@ -1,6 +1,6 @@
 import { CSRF_COOKIE, CSRF_HEADER, type AgentEvent } from "@edgemind/shared";
 import { ApiError } from "./api";
-import { t, translateText } from "@/i18n";
+import { localeHeaders, t, translateText } from "@/i18n";
 
 function csrf(): Record<string, string> {
   const t = document.cookie.split("; ").find((c) => c.startsWith(`${CSRF_COOKIE}=`))?.slice(CSRF_COOKIE.length + 1);
@@ -107,7 +107,7 @@ export async function postChat(body: unknown, onEvent: (e: AgentEvent) => void, 
     const res = await fetch("/api/chat", {
       method: "POST",
       credentials: "same-origin",
-      headers: { "content-type": "application/json", accept: "text/event-stream", ...csrf() },
+      headers: { "content-type": "application/json", accept: "text/event-stream", ...localeHeaders(), ...csrf() },
       body: JSON.stringify(body),
       signal: wd.signal,
     });
@@ -143,7 +143,7 @@ export async function streamRun(
   try {
     const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/stream?after=${after}`, {
       credentials: "same-origin",
-      headers: { accept: "text/event-stream" },
+      headers: { accept: "text/event-stream", ...localeHeaders() },
       signal: wd.signal,
     });
     wd.bump();

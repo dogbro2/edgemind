@@ -7,6 +7,7 @@
  * Server→client requests (sampling, elicitation, roots) are answered with "method not found"; pings with {}.
  */
 import { parseSse } from "../llm/sse";
+import { lmsg, LocalizedError, Msg } from "../i18n";
 
 export const MCP_PROTOCOL_VERSION = "2025-06-18";
 export const SUPPORTED_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -36,15 +37,15 @@ export interface McpInitResult {
   instructions?: string;
 }
 
-export class McpError extends Error {
-  constructor(message: string, public status?: number, public code?: number) {
+export class McpError extends LocalizedError {
+  constructor(message: string | Msg, public status?: number, public code?: number) {
     super(message);
   }
 }
 /** 401/403 from the server: needs (re-)authorization. */
 export class McpAuthRequired extends McpError {
   constructor(public wwwAuthenticate: string | null, status = 401) {
-    super(status === 403 ? "MCP 伺服器拒絕存取（權限不足）" : "MCP 伺服器需要授權", status);
+    super(status === 403 ? lmsg("mcp.theMcpServerDeniedAccess") : lmsg("mcp.theMcpServerRequiresAuthorization"), status);
   }
 }
 class SessionExpired extends McpError {}
@@ -90,7 +91,7 @@ export class McpClient {
 
   private acceptInit(r: any): McpInitResult {
     const v = typeof r?.protocolVersion === "string" ? r.protocolVersion : MCP_PROTOCOL_VERSION;
-    if (!SUPPORTED_VERSIONS.includes(v)) throw new McpError(`不支援的 MCP 協定版本：${v}`);
+    if (!SUPPORTED_VERSIONS.includes(v)) throw new McpError(lmsg("mcp.unsupportedMcpProtocolVersion", { v }));
     this.protocolVersion = v;
     return { protocolVersion: v, serverInfo: r?.serverInfo, capabilities: r?.capabilities, instructions: typeof r?.instructions === "string" ? r.instructions : undefined };
   }
@@ -110,7 +111,7 @@ export class McpClient {
     }
     if (res.status === 404 && this.sessionId) {
       await res.body?.cancel().catch(() => {});
-      throw new SessionExpired("MCP session 已過期", 404);
+      throw new SessionExpired(lmsg("mcp.theMcpSessionExpired"), 404);
     }
     return res;
   }
@@ -127,11 +128,11 @@ export class McpClient {
       } catch {
         /* not JSON */
       }
-      throw new McpError(`MCP 伺服器回應 HTTP ${res.status}${msg ? `：${msg}` : ""}`, res.status);
+      throw new McpError(lmsg("mcp.theMcpServerRespondedWith", { status: res.status, msg: msg ? `：${msg}` : "" }), res.status);
     }
     const handle = (m: RpcResponse): { done: boolean; value?: any } => {
       if (m.id === id && (m.result !== undefined || m.error)) {
-        if (m.error) throw new McpError(`MCP 錯誤 ${m.error.code}：${m.error.message}`, undefined, m.error.code);
+        if (m.error) throw new McpError(lmsg("mcp.mcpError", { code: m.error.code, e: m.error.message }), undefined, m.error.code);
         return { done: true, value: m.result };
       }
       if (m.method && m.id !== undefined && m.id !== null) void this.answerServerRequest(m, signal);
@@ -154,15 +155,15 @@ export class McpClient {
           }
         }
       }
-      throw new McpError("MCP 串流在回應前結束");
+      throw new McpError(lmsg("mcp.theMcpStreamEndedBefore"));
     }
     const json = (await res.json().catch(() => null)) as RpcResponse | RpcResponse[] | null;
-    if (!json) throw new McpError("MCP 回應不是有效的 JSON");
+    if (!json) throw new McpError(lmsg("mcp.theMcpResponseIsntValid"));
     for (const m of Array.isArray(json) ? json : [json]) {
       const r = handle(m);
       if (r.done) return r.value;
     }
-    throw new McpError("MCP 回應缺少對應的結果");
+    throw new McpError(lmsg("mcp.theMcpResponseIsMissing"));
   }
 
   private async answerServerRequest(m: RpcResponse, signal: AbortSignal) {
@@ -189,7 +190,7 @@ export class McpClient {
   private async notifyHttp(method: string, params?: unknown) {
     const res = await this.post({ jsonrpc: "2.0", method, ...(params ? { params } : {}) }, this.signal());
     await res.body?.cancel().catch(() => {});
-    if (!res.ok && res.status !== 202) throw new McpError(`MCP 通知失敗（HTTP ${res.status}）`, res.status);
+    if (!res.ok && res.status !== 202) throw new McpError(lmsg("mcp.mcpNotificationFailedHttp", { status: res.status }), res.status);
   }
 
   async initialize(): Promise<McpInitResult> {
@@ -266,7 +267,7 @@ export class McpClient {
       await res.body?.cancel().catch(() => {});
       throw new McpAuthRequired(res.headers.get("www-authenticate"), res.status);
     }
-    if (!res.ok || !res.body) throw new McpError(`MCP SSE 連線失敗（HTTP ${res.status}）`, res.status);
+    if (!res.ok || !res.body) throw new McpError(lmsg("mcp.mcpSseConnectionFailedHttp", { status: res.status }), res.status);
     const events = parseSse(res.body, both);
     const waiters = new Map<number, { resolve(v: any): void; reject(e: unknown): void }>();
     let endpoint: string | null = null;
@@ -281,7 +282,7 @@ export class McpClient {
         for await (const ev of events) {
           if (ev.event === "endpoint") {
             endpoint = new URL(ev.data.trim(), this.conn.url).toString();
-            if (new URL(endpoint).origin !== new URL(this.conn.url).origin) throw new McpError("MCP SSE endpoint 與伺服器不同源，已拒絕");
+            if (new URL(endpoint).origin !== new URL(this.conn.url).origin) throw new McpError(lmsg("mcp.theMcpSseEndpointIs"));
             endpointResolve();
             continue;
           }
@@ -294,14 +295,14 @@ export class McpClient {
           if (typeof m.id === "number" && waiters.has(m.id) && (m.result !== undefined || m.error)) {
             const w = waiters.get(m.id)!;
             waiters.delete(m.id);
-            if (m.error) w.reject(new McpError(`MCP 錯誤 ${m.error.code}：${m.error.message}`, undefined, m.error.code));
+            if (m.error) w.reject(new McpError(lmsg("mcp.mcpError", { code: m.error.code, e: m.error.message }), undefined, m.error.code));
             else w.resolve(m.result);
           } else if (m.method && m.id !== undefined && m.id !== null && endpoint) {
             const reply = m.method === "ping" ? { jsonrpc: "2.0", id: m.id, result: {} } : { jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "Method not supported by EdgeMind" } };
             void this.fetchFn(endpoint, { method: "POST", headers: { ...this.conn.headers, "content-type": "application/json" }, body: JSON.stringify(reply), signal: both }).catch(() => {});
           }
         }
-        throw new McpError("MCP SSE 連線已關閉");
+        throw new McpError(lmsg("mcp.theMcpSseConnectionClosed"));
       } catch (e) {
         endpointReject(e);
         for (const w of waiters.values()) w.reject(e);
@@ -312,7 +313,7 @@ export class McpClient {
       const r = await this.fetchFn(endpoint!, { method: "POST", headers: { ...this.conn.headers, "content-type": "application/json" }, body: JSON.stringify(msg), signal: both });
       await r.body?.cancel().catch(() => {});
       if (r.status === 401 || r.status === 403) throw new McpAuthRequired(r.headers.get("www-authenticate"), r.status);
-      if (!r.ok && r.status !== 202) throw new McpError(`MCP POST 失敗（HTTP ${r.status}）`, r.status);
+      if (!r.ok && r.status !== 202) throw new McpError(lmsg("mcp.mcpPostFailedHttp", { status: r.status }), r.status);
     };
     const send = async (method: string, params: unknown) => {
       const id = this.nextId++;

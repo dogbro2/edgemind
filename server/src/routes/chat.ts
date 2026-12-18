@@ -27,6 +27,7 @@ import { ensureBuiltinSkills } from "../skills/builtin";
 import { SkillStore } from "../skills/store";
 import { isPermissionMode } from "../agent/permissions";
 import { usableModelId } from "../llm";
+import { errorText, lmsg, requestLocale, tr, tz } from "../i18n";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
@@ -45,10 +46,10 @@ export const driveToken = (secret: string, runId: string) => hmacHex(secret, `dr
 
 function parseContent(v: unknown): Part[] {
   if (typeof v === "string") {
-    if (!v.trim()) throw new BadInput("訊息不可為空");
+    if (!v.trim()) throw new BadInput(lmsg("common.theMessageCantBeEmpty"));
     return [{ type: "text", text: v }];
   }
-  if (!Array.isArray(v) || !v.length || v.length > 50) throw new BadInput("content 必須是字串或 1–50 個 parts");
+  if (!Array.isArray(v) || !v.length || v.length > 50) throw new BadInput(lmsg("chat.contentMustBeAString"));
   let bytes = 0;
   const parts = v.map((p: any): Part => {
     if (p?.type === "text" && typeof p.text === "string") return { type: "text", text: p.text };
@@ -65,10 +66,10 @@ function parseContent(v: unknown): Part[] {
         ...(typeof p.text === "string" ? { text: p.text } : {}),
       };
     }
-    throw new BadInput("不支援的訊息內容類型");
+    throw new BadInput(lmsg("chat.unsupportedMessageContentType"));
   });
-  if (bytes > MAX_INLINE_BYTES) throw new BadInput("附件過大，請改用檔案上傳");
-  if (!parts.some((p) => (p.type === "text" ? p.text.trim() : true))) throw new BadInput("訊息不可為空");
+  if (bytes > MAX_INLINE_BYTES) throw new BadInput(lmsg("chat.theAttachmentIsTooLarge"));
+  if (!parts.some((p) => (p.type === "text" ? p.text.trim() : true))) throw new BadInput(lmsg("common.theMessageCantBeEmpty"));
   return parts;
 }
 
@@ -103,7 +104,7 @@ function sse(c: Ctx, work: (emit: (e: AgentEvent, id?: number) => void, isClosed
     try {
       await work(emit, () => closed);
     } catch (e) {
-      emit({ type: "error", error: { message: (e as Error).message, code: "internal" } });
+      emit({ type: "error", error: { message: errorText(requestLocale(c), e), code: "internal" } });
     } finally {
       clearInterval(ka);
       closed = true;
@@ -164,7 +165,7 @@ const str = (v: unknown, max: number): string | undefined => (typeof v === "stri
 
 /** Validate / cap what the browser reports (never trust its sizes). File ids must exist. */
 async function sanitizeClientResult(c: Ctx, raw: any): Promise<ClientToolResult> {
-  if (!raw || typeof raw !== "object") throw new BadInput("缺少 result");
+  if (!raw || typeof raw !== "object") throw new BadInput(lmsg("chat.resultIsMissing"));
   const cap = CODE_OUTPUT_CAP + 500;
   const fileList = (v: unknown) => (Array.isArray(v) ? v.slice(0, 100) : [])
     .filter((f: any) => f && typeof f.path === "string" && isUuid(f.fileId))
@@ -296,7 +297,7 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
     const db = c.get("database").db;
     const database = c.get("database");
     if (explicit !== undefined && explicit !== null) {
-      if (!isUuid(explicit)) throw new BadInput("modelId 格式錯誤");
+      if (!isUuid(explicit)) throw new BadInput(lmsg("common.modelidIsMalformed"));
       const m = await usableModelId(database, explicit);
       if (m) return m;
       // A page opened before the model was removed / disabled (or a stale global default it fell back to) still sends
@@ -320,7 +321,7 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
       .where(and(eq(providers.type, "llm"), eq(providers.enabled, true), eq(models.enabled, true)))
       .orderBy(asc(providers.priority), asc(models.modelId))
       .limit(1);
-    if (!first) throw new BadInput("尚未設定任何語言模型，請先到設定新增供應商與模型");
+    if (!first) throw new BadInput(lmsg("chat.noLanguageModelIsSet"));
     return first.id;
   }
 
@@ -348,13 +349,13 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
 
   async function settleOpenRuns(c: Ctx, conversationId: string) {
     const busy = await closeIdleRuns(c, conversationId);
-    return busy ? c.json({ error: "run_active", message: "這個對話還有執行中的任務，請先停止", runId: busy }, 409) : null;
+    return busy ? c.json({ error: "run_active", message: tr(c, "chat.thisConversationStillHasA"), runId: busy }, 409) : null;
   }
 
   app.post("/chat", async (c) => {
     const t0 = c.get("reqStart") ?? Date.now(); // the platform's wall-clock cap counts from the request
     const body = await c.req.json().catch(() => null);
-    if (!body || typeof body !== "object") throw new BadInput("請求格式錯誤");
+    if (!body || typeof body !== "object") throw new BadInput(lmsg("common.malformedRequest"));
     const database = c.get("database");
     // Bundled skills (e2b-sandbox, self-hosted-runner) are installed on first use; memoized per isolate.
     await ensureBuiltinSkills(new SkillStore(database, fileStore(c, deps).s3));
@@ -362,9 +363,9 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
 
     // ----- continue / resume an existing run -----
     if (body.runId !== undefined) {
-      if (!isUuid(body.runId)) throw new BadInput("runId 格式錯誤");
+      if (!isUuid(body.runId)) throw new BadInput(lmsg("chat.runidIsMalformed"));
       const run = await getRun(database, body.runId);
-      if (!run) return c.json({ error: "not_found", message: "找不到執行紀錄" }, 404);
+      if (!run) return c.json({ error: "not_found", message: tr(c, "common.runNotFound") }, 404);
       if (run.mode === "background") {
         // 繼續執行 (or the page's automatic resume): start a background invocation unless one is alive; fresh restarts.
         if (run.status === "paused" || run.status === "pending" || backgroundOrphaned(run)) {
@@ -386,39 +387,39 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
     let conv: typeof conversations.$inferSelect | undefined;
     let newConvModel: string | undefined;
     if (body.conversationId !== undefined) {
-      if (!isUuid(body.conversationId)) throw new BadInput("conversationId 格式錯誤");
+      if (!isUuid(body.conversationId)) throw new BadInput(lmsg("common.conversationidIsMalformed"));
       [conv] = await db.select().from(conversations).where(eq(conversations.id, body.conversationId)).limit(1);
-      if (!conv) return c.json({ error: "not_found", message: "找不到對話" }, 404);
+      if (!conv) return c.json({ error: "not_found", message: tr(c, "common.conversationNotFound") }, 404);
       conversationId = conv.id;
       const busy = await settleOpenRuns(c, conversationId);
       if (busy) return busy;
       [conv] = await db.select().from(conversations).where(eq(conversations.id, conversationId)).limit(1);
     } else {
-      if (body.regenerate !== undefined) throw new BadInput("重新生成需要 conversationId");
+      if (body.regenerate !== undefined) throw new BadInput(lmsg("chat.regeneratingNeedsAConversationid"));
       let projectId: string | null = null;
       if (body.projectId !== undefined && body.projectId !== null) {
-        if (!isUuid(body.projectId)) throw new BadInput("projectId 格式錯誤");
+        if (!isUuid(body.projectId)) throw new BadInput(lmsg("common.projectidIsMalformed"));
         const [p] = await db.select({ id: projects.id }).from(projects).where(eq(projects.id, body.projectId)).limit(1);
-        if (!p) throw new BadInput("找不到專案");
+        if (!p) throw new BadInput(lmsg("common.projectNotFound"));
         projectId = p.id;
       }
       const firstText = typeof body.content === "string" ? body.content : Array.isArray(body.content) ? body.content.find((p: any) => p?.type === "text")?.text ?? "" : "";
       const permissionMode = body.permissionMode ?? null;
-      if (permissionMode !== null && !isPermissionMode(permissionMode)) throw new BadInput("未知的權限模式");
+      if (permissionMode !== null && !isPermissionMode(permissionMode)) throw new BadInput(lmsg("common.unknownPermissionMode"));
       // Validate everything that can refuse the turn BEFORE the row exists: a failed first message must not leave an
       // empty conversation behind in the sidebar.
       parseContent(body.content);
       newConvModel = await pickModel(c, body.modelId, { modelId: null, projectId });
-      [conv] = await db.insert(conversations).values({ projectId, permissionMode, title: String(firstText).trim().slice(0, 50) || "新對話" }).returning();
+      [conv] = await db.insert(conversations).values({ projectId, permissionMode, title: String(firstText).trim().slice(0, 50) || tr(c, "chat.newChat") }).returning();
       conversationId = conv.id;
     }
 
     const modelId = newConvModel ?? (await pickModel(c, body.modelId, conv));
     let userMessageId: string;
     if (body.regenerate !== undefined) {
-      if (!isUuid(body.regenerate)) throw new BadInput("regenerate 格式錯誤");
+      if (!isUuid(body.regenerate)) throw new BadInput(lmsg("chat.regenerateIsMalformed"));
       const [m] = await db.select().from(messages).where(and(eq(messages.id, body.regenerate), eq(messages.conversationId, conversationId))).limit(1);
-      if (!m || m.role !== "user") throw new BadInput("只能從使用者訊息重新生成");
+      if (!m || m.role !== "user") throw new BadInput(lmsg("chat.youCanOnlyRegenerateFrom"));
       userMessageId = m.id;
       await db.update(conversations).set({ activeLeafId: m.id, updatedAt: new Date() }).where(eq(conversations.id, conversationId));
     } else {
@@ -428,9 +429,9 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
         // edit-and-branch: the new user message becomes a sibling of the edited one
         if (body.parentId === null) parentId = null;
         else {
-          if (!isUuid(body.parentId)) throw new BadInput("parentId 格式錯誤");
+          if (!isUuid(body.parentId)) throw new BadInput(lmsg("chat.parentidIsMalformed"));
           const [pm] = await db.select({ id: messages.id }).from(messages).where(and(eq(messages.id, body.parentId), eq(messages.conversationId, conversationId))).limit(1);
-          if (!pm) throw new BadInput("找不到 parentId 指定的訊息");
+          if (!pm) throw new BadInput(lmsg("chat.theMessageGivenByParentid"));
           parentId = pm.id;
         }
       }
@@ -465,7 +466,7 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
     const id = c.req.param("id");
     if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
     const run = await getRun(c.get("database"), id);
-    if (!run) return c.json({ error: "not_found", message: "找不到執行紀錄" }, 404);
+    if (!run) return c.json({ error: "not_found", message: tr(c, "common.runNotFound") }, 404);
     const cp = run.checkpoint as Checkpoint | null;
     return c.json({
       id: run.id, conversationId: run.conversationId, userMessageId: run.userMessageId, status: run.status, mode: run.mode,
@@ -481,7 +482,7 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
     if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
     const after = Math.max(0, Number(c.req.query("after") ?? 0) || 0);
     const run = await getRun(c.get("database"), id);
-    if (!run) return c.json({ error: "not_found", message: "找不到執行紀錄" }, 404);
+    if (!run) return c.json({ error: "not_found", message: tr(c, "common.runNotFound") }, 404);
     const steps = await c.get("database").db.select().from(runSteps).where(and(eq(runSteps.runId, id), gt(runSteps.seq, after))).orderBy(asc(runSteps.seq)).limit(500);
     await superviseBackground(c, run).catch((e) => console.error("[edgemind] supervise failed", e));
     const nextAfter = steps.length ? steps[steps.length - 1].seq : after;
@@ -511,7 +512,7 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
     if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
     const after = Math.max(0, Number(c.req.query("after") ?? 0) || 0);
     const first = await getRun(c.get("database"), id);
-    if (!first) return c.json({ error: "not_found", message: "找不到執行紀錄" }, 404);
+    if (!first) return c.json({ error: "not_found", message: tr(c, "common.runNotFound") }, 404);
     return sse(c, async (emit, isClosed) => {
       let run = first;
       let seq = after;
@@ -534,7 +535,7 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
           const pl = row.payload as any;
           if (row.kind === "message" && pl?.message) emit({ type: "message", message: pl.message }, row.seq);
           else if (row.kind === "tool_result") emit({ type: "tool-result", callId: pl?.callId, name: pl?.name, result: pl?.result, isError: pl?.isError }, row.seq);
-          else if (row.kind === "error") emit({ type: "error", error: pl?.error ?? { message: String(pl?.message ?? "執行失敗"), code: "internal" } }, row.seq);
+          else if (row.kind === "error") emit({ type: "error", error: pl?.error ?? { message: String(pl?.message ?? tr(c, "common.runFailed")), code: "internal" } }, row.seq);
         }
         if (run.status === "running") {
           const p = run.partial as RunPartial | null;
@@ -572,7 +573,7 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
     if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
     const database = c.get("database");
     const run = await getRun(database, id);
-    if (!run) return c.json({ error: "not_found", message: "找不到執行紀錄" }, 404);
+    if (!run) return c.json({ error: "not_found", message: tr(c, "common.runNotFound") }, 404);
     const status = run.status as RunStatus;
     if (TERMINAL_RUN_STATUSES.includes(status)) return c.json({ status });
     await database.db.insert(auditLogs).values({ action: "run_stop", runId: id, conversationId: run.conversationId, detail: { from: status } });
@@ -594,18 +595,18 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
 
   /** Record a decision (approval or ask_user answer) and resume the run when nothing else is pending. */
   async function decide(c: Ctx, id: string, toolCallId: unknown, kind: "approval" | "question" | "client", decision: ApprovalDecision, answer?: unknown) {
-    if (typeof toolCallId !== "string") throw new BadInput("缺少 toolCallId");
+    if (typeof toolCallId !== "string") throw new BadInput(lmsg("common.toolcallidIsMissing"));
     const database = c.get("database");
     const db = database.db;
     const run = await getRun(database, id);
-    if (!run) return c.json({ error: "not_found", message: "找不到執行紀錄" }, 404);
+    if (!run) return c.json({ error: "not_found", message: tr(c, "common.runNotFound") }, 404);
     const kindFilter = kind === "client" ? eq(toolApprovals.kind, "client") : ne(toolApprovals.kind, "client");
     const [appr] = await db.select().from(toolApprovals).where(and(eq(toolApprovals.runId, id), eq(toolApprovals.toolCallId, toolCallId), kindFilter)).limit(1);
-    if (!appr) return c.json({ error: "not_found", message: kind === "question" ? "找不到待回答的問題" : kind === "client" ? "找不到待執行的瀏覽器端工具" : "找不到待批准的工具呼叫" }, 404);
-    if (appr.status !== "pending") return c.json({ error: "conflict", message: "此工具呼叫已經處理過" }, 409);
-    if (appr.kind === "question" && kind === "approval" && decision !== "deny") throw new BadInput("這是提問，請用 /answers 回答（或拒絕以略過）");
-    if (appr.kind !== "question" && kind === "question") throw new BadInput("這不是提問");
-    if (kind !== "client" && appr.kind === "client") throw new BadInput("這是瀏覽器端工具，請用 /client-results 回傳結果");
+    if (!appr) return c.json({ error: "not_found", message: kind === "question" ? tr(c, "chat.noPendingQuestionFound") : kind === "client" ? tr(c, "chat.noPendingBrowserSideTool") : tr(c, "chat.noPendingToolCallTo") }, 404);
+    if (appr.status !== "pending") return c.json({ error: "conflict", message: tr(c, "chat.thisToolCallWasAlready") }, 409);
+    if (appr.kind === "question" && kind === "approval" && decision !== "deny") throw new BadInput(lmsg("chat.thisIsAQuestionAnswer"));
+    if (appr.kind !== "question" && kind === "question") throw new BadInput(lmsg("chat.thisIsntAQuestion"));
+    if (kind !== "client" && appr.kind === "client") throw new BadInput(lmsg("chat.thisIsABrowserSide"));
     const status = decision === "deny" ? "denied" : "approved";
     const scope = decision === "allow_conversation" ? "conversation" : "once";
     await db.update(toolApprovals).set({ status, scope, decidedAt: new Date(), ...(answer !== undefined ? { answer } : {}) }).where(eq(toolApprovals.id, appr.id));
@@ -630,7 +631,7 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
     if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
     const body = await c.req.json().catch(() => null);
     const decision = body?.decision as ApprovalDecision;
-    if (!["allow_once", "allow_conversation", "deny"].includes(decision)) throw new BadInput("decision 必須是 allow_once、allow_conversation 或 deny");
+    if (!["allow_once", "allow_conversation", "deny"].includes(decision)) throw new BadInput(lmsg("common.decisionMustBeAllowOnce"));
     return decide(c, id, body?.toolCallId, "approval", decision);
   });
 
@@ -639,8 +640,8 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
     const id = c.req.param("id");
     if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
     const body = await c.req.json().catch(() => null);
-    if (typeof body?.answer !== "string" || !body.answer.trim()) throw new BadInput("請輸入回答");
-    if (body.answer.length > 20_000) throw new BadInput("回答過長");
+    if (typeof body?.answer !== "string" || !body.answer.trim()) throw new BadInput(lmsg("common.enterAnAnswer"));
+    if (body.answer.length > 20_000) throw new BadInput(lmsg("chat.theAnswerIsTooLong"));
     return decide(c, id, body?.toolCallId, "question", "allow_once", body.answer.trim());
   });
 
@@ -649,7 +650,7 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
     const id = c.req.param("id");
     if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
     const body = await c.req.json().catch(() => null);
-    if (!body || typeof body !== "object") throw new BadInput("請求格式錯誤");
+    if (!body || typeof body !== "object") throw new BadInput(lmsg("common.malformedRequest"));
     if (body.cancel === true) return decide(c, id, body.toolCallId, "client", "deny");
     const result = await sanitizeClientResult(c, body.result);
     return decide(c, id, body.toolCallId, "client", "allow_once", result);
@@ -660,7 +661,7 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
     if (!isUuid(id)) return c.json({ error: "not_found" }, 404);
     const db = c.get("database").db;
     const [conv] = await db.select().from(conversations).where(eq(conversations.id, id)).limit(1);
-    if (!conv) return c.json({ error: "not_found", message: "找不到對話" }, 404);
+    if (!conv) return c.json({ error: "not_found", message: tr(c, "common.conversationNotFound") }, 404);
     const rows = await db.select().from(messages).where(eq(messages.conversationId, id)).orderBy(asc(messages.createdAt));
     // Latest unfinished run (reload while running / waiting for approval / paused between segments).
     const [open] = await db.select().from(runs)
@@ -698,9 +699,9 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
       const database = c.get("database");
       const db = database.db;
       await ensureBuiltinSkills(new SkillStore(database, fileStore(c, deps).s3));
-      if (a.permissionMode !== null && !isPermissionMode(a.permissionMode)) throw new BadInput("未知的權限模式");
+      if (a.permissionMode !== null && !isPermissionMode(a.permissionMode)) throw new BadInput(lmsg("common.unknownPermissionMode"));
       const modelId = await pickModel(c, a.modelId ?? undefined, { modelId: null, projectId: a.projectId }); // model deleted → default
-      const [conv] = await db.insert(conversations).values({ projectId: a.projectId, permissionMode: a.permissionMode, title: a.title.slice(0, 80) || "排程任務", origin: a.origin ?? null }).returning();
+      const [conv] = await db.insert(conversations).values({ projectId: a.projectId, permissionMode: a.permissionMode, title: a.title.slice(0, 80) || tr(c, "chat.scheduledTask"), origin: a.origin ?? null }).returning();
       const msg = await insertMessage(database, { conversationId: conv.id, parentId: null, role: "user", parts: [{ type: "text", text: a.prompt }] });
       const [run] = await db.insert(runs).values({
         conversationId: conv.id, userMessageId: msg.id, status: "pending", mode: "background", modelId,
@@ -715,7 +716,7 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
       const database = c.get("database");
       const db = database.db;
       const [conv] = await db.select().from(conversations).where(eq(conversations.id, a.conversationId)).limit(1);
-      if (!conv) throw new BadInput("找不到對話");
+      if (!conv) throw new BadInput(lmsg("common.conversationNotFound"));
       const busy = await closeIdleRuns(c, conv.id);
       if (busy) return { busy: true as const, runId: busy };
       await ensureBuiltinSkills(new SkillStore(database, fileStore(c, deps).s3));

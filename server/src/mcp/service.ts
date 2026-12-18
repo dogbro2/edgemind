@@ -10,6 +10,7 @@ import { decryptSecret, encryptSecret } from "../lib/crypto";
 import type { Tool } from "../agent/tools";
 import { McpAuthRequired, McpClient, McpError, toolResultText, type McpTransport } from "./client";
 import { refreshTokens, tokenFresh, type OAuthState } from "./oauth";
+import { lmsg, tz } from "../i18n";
 
 export type McpServerRow = typeof mcpServers.$inferSelect;
 export type McpToolRow = typeof mcpTools.$inferSelect;
@@ -85,13 +86,13 @@ async function headersFor(database: Database, encKey: Uint8Array, fetchFn: Fetch
   if (row.authType === "bearer" && auth.bearer) h.authorization = `Bearer ${auth.bearer}`;
   if (row.authType === "oauth") {
     let st = auth.oauth;
-    if (!st?.tokens?.accessToken) throw new McpError(`MCP「${row.name}」尚未完成 OAuth 授權：請到設定 → MCP 按「授權」`);
+    if (!st?.tokens?.accessToken) throw new McpError(lmsg("mcp.mcpHasntCompletedOauthAuthorization", { name: row.name }));
     if (forceRefresh || !tokenFresh(st.tokens)) {
       if (st.tokens.refreshToken) {
         st = await refreshTokens(fetchFn, st);
         auth.oauth = st;
         await saveAuth(database, row.id, auth, encKey);
-      } else if (forceRefresh) throw new McpError(`MCP「${row.name}」的授權已過期：請重新授權`);
+      } else if (forceRefresh) throw new McpError(lmsg("mcp.theAuthorizationForMcpExpired", { name: row.name }));
     }
     h.authorization = `Bearer ${st!.tokens!.accessToken}`;
   }
@@ -127,7 +128,7 @@ export async function withClient<T>(
       throw e;
     }
   } catch (e) {
-    const msg = e instanceof McpAuthRequired && row.authType === "oauth" ? "需要重新授權" : (e as Error).message;
+    const msg = e instanceof McpAuthRequired && row.authType === "oauth" ? tz("mcp.needsReAuthorization") : (e as Error).message;
     await database.db.update(mcpServers).set({ lastError: msg.slice(0, 500) }).where(eq(mcpServers.id, row.id));
     throw e;
   }

@@ -23,6 +23,7 @@ import { helperModel } from "../memory";
 import { recordLlmUsage } from "../usage";
 import { isTerminal, localRunner, type AgentRow, type Runner, type RunState } from "./runners";
 import type { ChatApi } from "../routes/chat";
+import { errorText, lmsg, LocalizedError, requestLocale, tr } from "../i18n";
 
 export const TASK_LEASE_SEC = 60;
 export const TURN_LEASE_SEC = 90;
@@ -55,7 +56,7 @@ export class Orchestrator {
 
   runnerFor(agent: AgentRow): Runner {
     if (agent.kind === "remote") {
-      if (!this.deps.remote) throw new Error("這個部署不支援遠端 Agent");
+      if (!this.deps.remote) throw new LocalizedError(lmsg("console.thisDeploymentDoesntSupportRemote"));
       return this.deps.remote;
     }
     return this.local;
@@ -114,7 +115,7 @@ export class Orchestrator {
         st = await this.runnerFor(agent).state(c, agent, runId);
       } catch (e) {
         // Remote deployment unreachable: keep waiting (the next pass retries), but show why.
-        await db.update(agentTasks).set({ error: `無法取得執行狀態：${(e as Error).message}`, updatedAt: new Date() }).where(eq(agentTasks.id, t.id));
+        await db.update(agentTasks).set({ error: tr(c, "console.couldntGetTheRunStatus", { error: e }), updatedAt: new Date() }).where(eq(agentTasks.id, t.id));
         continue;
       }
       const guard = and(eq(agentTasks.id, t.id), inArray(agentTasks.status, ["running", "waiting_approval"]));
@@ -123,7 +124,7 @@ export class Orchestrator {
         await db.update(agentTasks).set({
           status: ok ? "done" : "failed",
           result: st.finalText ?? (ok ? "（沒有文字結果）" : null),
-          error: ok ? null : st.status === "stopped" ? "執行已停止" : (st.error ?? "執行失敗"),
+          error: ok ? null : st.status === "stopped" ? tr(c, "console.theRunWasStopped") : (st.error ?? tr(c, "common.runFailed")),
           finishedAt: new Date(), updatedAt: new Date(),
         }).where(guard);
       } else {
@@ -161,7 +162,7 @@ export class Orchestrator {
         const deps = t.dependsOn.length ? await db.select().from(agentTasks).where(inArray(agentTasks.id, t.dependsOn)) : [];
         const broken = deps.filter((d) => d.status === "failed" || d.status === "cancelled");
         if (broken.length || deps.length < t.dependsOn.length) {
-          await fail(`前置任務未完成：${broken.map((d) => d.title).join("、") || "前置任務已刪除"}`);
+          await fail(tr(c, "console.prerequisiteTasksDidntComplete", { title: broken.map((d) => d.title).join("、") || tr(c, "console.prerequisiteTasksWereDeleted") }));
           continue;
         }
         if (deps.some((d) => d.status !== "done")) {
@@ -170,7 +171,7 @@ export class Orchestrator {
         }
         const [agent] = await db.select().from(agents).where(eq(agents.id, t.agentId)).limit(1);
         if (!agent) {
-          await fail("找不到指派的 Agent");
+          await fail(tr(c, "console.theAssignedAgentWasntFound"));
           continue;
         }
         if (!agent.enabled) {
@@ -185,7 +186,7 @@ export class Orchestrator {
           continue;
         }
         const prompt = taskPrompt(agent, t, deps);
-        const r = await this.runnerFor(agent).start(c, agent, { prompt, title: `[任務] ${t.title}`, origin: "console-task" });
+        const r = await this.runnerFor(agent).start(c, agent, { prompt, title: tr(c, "console.task", { title: t.title }), origin: "console-task" });
         if ("busy" in r) {
           await release();
           continue;
@@ -196,7 +197,7 @@ export class Orchestrator {
         await db.update(agentTasks).set({ status: "running", ...ids, startedAt: new Date(), leaseUntil: null, error: null, updatedAt: new Date() } as Partial<TaskRow>)
           .where(and(eq(agentTasks.id, id), eq(agentTasks.status, "queued")));
       } catch (e) {
-        await fail(`無法啟動：${(e as Error).message}`);
+        await fail(tr(c, "console.couldntStart", { error: e }));
       }
     }
   }
@@ -263,7 +264,7 @@ export class Orchestrator {
       try {
         await this.advanceTurn(c, id);
       } catch (e) {
-        await database.db.update(groupTurns).set({ status: "failed", error: (e as Error).message, leaseUntil: null, updatedAt: new Date() }).where(eq(groupTurns.id, id));
+        await database.db.update(groupTurns).set({ status: "failed", error: errorText(requestLocale(c), e), leaseUntil: null, updatedAt: new Date() }).where(eq(groupTurns.id, id));
       }
     }
   }
@@ -297,7 +298,7 @@ export class Orchestrator {
           });
           for (const m of mentionedMembers(st.finalText, members)) if (m.id !== agent.id && !queue.includes(m.id)) queue.push(m.id);
         } else if (st.status !== "completed") {
-          await db.insert(groupMessages).values({ groupId: group.id, senderType: "system", agentId: agent.id, text: `${agent.name} 沒有完成回覆（${st.status === "stopped" ? "已停止" : st.error ?? "執行失敗"}）` });
+          await db.insert(groupMessages).values({ groupId: group.id, senderType: "system", agentId: agent.id, text: tr(c, "console.didntFinishReplying", { name: agent.name, error: st.status === "stopped" ? tr(c, "console.stopped") : st.error ?? tr(c, "common.runFailed") }) });
         }
         await db.update(groupTurns).set({ queue, currentAgentId: null, currentRunId: null, currentStartedAt: null, updatedAt: new Date() }).where(eq(groupTurns.id, turn.id));
         continue;
@@ -351,7 +352,7 @@ export class Orchestrator {
     const names = new Map(members.map((m) => [m.id, m.name]));
     const prompt = groupPrompt(group, members, agent, unseen.map((m) => ({ who: m.senderType === "user" ? "使用者" : m.senderType === "system" ? "系統" : names.get(m.agentId ?? "") ?? "Agent", text: m.text })), !sess.conversationId);
     const r = await this.runnerFor(agent).start(c, agent, {
-      prompt, title: `[群組] ${group.title} · ${agent.name}`, conversationId: sess.conversationId, origin: "console-group",
+      prompt, title: tr(c, "console.group", { title: group.title, name: agent.name }), conversationId: sess.conversationId, origin: "console-group",
     });
     if ("busy" in r) return null;
     await db.update(groupSessions).set({ conversationId: r.conversationId, seenUntil: cutoff }).where(eq(groupSessions.id, sess.id));
@@ -385,7 +386,7 @@ export class Orchestrator {
   async postUserMessage(c: Ctx, groupId: string, text: string): Promise<void> {
     const db = c.get("database").db;
     const [group] = await db.select().from(groupChats).where(eq(groupChats.id, groupId)).limit(1);
-    if (!group) throw new Error("找不到群組");
+    if (!group) throw new LocalizedError(lmsg("console.groupNotFound"));
     const members = await db.select().from(agents).where(inArray(agents.id, group.memberIds.length ? group.memberIds : ["00000000-0000-0000-0000-000000000000"]));
     const [msg] = await db.insert(groupMessages).values({ groupId, senderType: "user", text }).returning();
     const mentioned = mentionedMembers(text, members).map((m) => m.id);

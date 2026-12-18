@@ -10,6 +10,7 @@ import { files, fileVersions } from "../db/schema";
 import { BadInput } from "../lib/errors";
 import { b64encode } from "../lib/crypto";
 import { S3 } from "./s3";
+import { lmsg } from "../i18n";
 
 export type FileRow = typeof files.$inferSelect;
 
@@ -34,14 +35,14 @@ export function guessMime(path: string): string {
 
 /** Normalize a project-relative path: no leading slash, no `.`/`..` segments, no control characters. */
 export function normalizePath(p: unknown, opts: { allowEmpty?: boolean } = {}): string {
-  if (typeof p !== "string") throw new BadInput("path 必須是字串");
+  if (typeof p !== "string") throw new BadInput(lmsg("storage.pathMustBeAString"));
   // eslint-disable-next-line no-control-regex
-  if (/[\x00-\x1f\\]/.test(p)) throw new BadInput("路徑含有不允許的字元");
+  if (/[\x00-\x1f\\]/.test(p)) throw new BadInput(lmsg("storage.thePathContainsDisallowedCharacters"));
   const segs = p.split("/").filter((s) => s && s !== ".");
-  if (segs.some((s) => s === "..")) throw new BadInput("路徑不可包含 ..");
+  if (segs.some((s) => s === "..")) throw new BadInput(lmsg("storage.thePathCantContain"));
   const out = segs.join("/");
-  if (!out && !opts.allowEmpty) throw new BadInput("路徑不可為空");
-  if (out.length > 500) throw new BadInput("路徑過長");
+  if (!out && !opts.allowEmpty) throw new BadInput(lmsg("storage.thePathMustNotBe"));
+  if (out.length > 500) throw new BadInput(lmsg("storage.thePathIsTooLong"));
   return out;
 }
 
@@ -96,7 +97,7 @@ export class FileStore {
 
   async get(pid: string, path: string): Promise<FileRow> {
     const r = await this.find(pid, path);
-    if (!r || r.status !== "ready") throw new BadInput(`找不到檔案：${path}`);
+    if (!r || r.status !== "ready") throw new BadInput(lmsg("storage.fileNotFound", { path }));
     return r;
   }
 
@@ -123,7 +124,7 @@ export class FileStore {
 
   async write(pid: string, rawPath: string, data: Uint8Array, mime?: string, conversationId?: string | null): Promise<FileRow> {
     const path = normalizePath(rawPath);
-    if (data.length > MAX_FILE_WRITE_BYTES) throw new BadInput(`檔案超過 ${MAX_FILE_WRITE_BYTES / 1024 / 1024} MB`);
+    if (data.length > MAX_FILE_WRITE_BYTES) throw new BadInput(lmsg("storage.theFileIsOverMb", { n: MAX_FILE_WRITE_BYTES / 1024 / 1024 }));
     const key = projectFileKey(pid, path);
     const sha = await sha256Hex(data);
     const ct = mime ?? guessMime(path);
@@ -146,7 +147,7 @@ export class FileStore {
 
   async readBytes(r: FileRow, range?: { start: number; end?: number }): Promise<Uint8Array> {
     const b = await this.s3.getBytes(r.s3Key, range);
-    if (!b) throw new BadInput(`儲存空間中找不到檔案：${r.path}`);
+    if (!b) throw new BadInput(lmsg("storage.fileNotFoundInStorage", { path: r.path }));
     return b;
   }
 
@@ -164,9 +165,9 @@ export class FileStore {
 
   async restore(fileId: string, version: number): Promise<FileRow> {
     const r = await this.byId(fileId);
-    if (!r || !r.projectId) throw new BadInput("找不到檔案");
+    if (!r || !r.projectId) throw new BadInput(lmsg("common.fileNotFound"));
     const [v] = await this.db.select().from(fileVersions).where(and(eq(fileVersions.fileId, fileId), eq(fileVersions.version, version))).limit(1);
-    if (!v) throw new BadInput("找不到此版本");
+    if (!v) throw new BadInput(lmsg("storage.versionNotFound"));
     await this.snapshot(r);
     await this.s3.copy(v.s3Key, r.s3Key);
     const [n] = await this.db.update(files)

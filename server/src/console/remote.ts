@@ -23,6 +23,14 @@ import { A2AClient, discover, normalizeAgentUrl, type A2AAuth, type A2AInterface
 import { A2AError, APPROVALS_EXTENSION, ERR, resultText, textOf, type Task, type TaskState } from "../a2a/protocol";
 import { protocolOf, type AgentRow, type RemoteProtocol, type Runner, type RunState } from "./runners";
 import { legacyRemoteClient, normalizeRemoteUrl, tokenAad } from "./remote-legacy";
+import { DEFAULT_LOCALE, lmsg, type Locale, LocalizedError, messageOf, Msg, render, requestLocale, tr, tz } from "../i18n";
+
+/** The error behind "無法使用遠端 Agent API：…" (that prefix is dropped when the message is nested in another one). */
+function unwrapLegacyError(e: unknown): unknown {
+  const m = (e as { i18n?: unknown }).i18n;
+  if (m instanceof Msg && m.id === "console.cantUseTheRemoteAgent") return m.params?.e;
+  return (e as Error).message.replace(/^無法使用遠端 Agent API：/, "");
+}
 
 export { normalizeRemoteUrl, RemoteError } from "./remote-legacy";
 export { tokenAad };
@@ -34,14 +42,14 @@ const INLINE = "inline:";
 const b64e = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const b64d = (s: string) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (ch) => ch.charCodeAt(0)));
 
-function runStateOf(t: Task): RunState {
+function runStateOf(t: Task, locale: Locale = DEFAULT_LOCALE): RunState {
   const st: TaskState = t.status.state;
   const msg = textOf(t.status.message?.parts);
   switch (st) {
     case "TASK_STATE_COMPLETED": return { status: "completed", finalText: resultText(t), error: null, pendingApprovals: 0 };
     case "TASK_STATE_FAILED": case "TASK_STATE_REJECTED":
-      return { status: "failed", finalText: null, error: msg || (st === "TASK_STATE_REJECTED" ? "對方拒絕了這個任務" : "對方回報失敗"), pendingApprovals: 0 };
-    case "TASK_STATE_CANCELED": return { status: "stopped", finalText: null, error: msg || "已取消", pendingApprovals: 0 };
+      return { status: "failed", finalText: null, error: msg || (st === "TASK_STATE_REJECTED" ? render(locale, lmsg("console.theOtherSideRejectedThis")) : render(locale, lmsg("console.theOtherSideReportedA"))), pendingApprovals: 0 };
+    case "TASK_STATE_CANCELED": return { status: "stopped", finalText: null, error: msg || render(locale, lmsg("common.cancelled")), pendingApprovals: 0 };
     case "TASK_STATE_INPUT_REQUIRED": case "TASK_STATE_AUTH_REQUIRED": {
       const approvals = approvalsOf(t);
       return { status: "waiting_approval", finalText: null, error: null, pendingApprovals: approvals.length || 1 };
@@ -78,7 +86,7 @@ export function remoteClient(deps: AppDeps) {
     let iface = agent.a2aInterface as A2AInterface | null;
     let auth = (agent.remoteAuth as A2AAuth | null) ?? null;
     if (!iface) {
-      if (!agent.remoteUrl) throw new Error(`遠端 Agent「${agent.name}」沒有網址`);
+      if (!agent.remoteUrl) throw new LocalizedError(lmsg("console.remoteAgentHasNoUrl", { name: agent.name }));
       const d = await discover(f, agent.remoteUrl, cred);
       iface = d.iface;
       auth = d.auth;
@@ -112,9 +120,9 @@ export function remoteClient(deps: AppDeps) {
       }
       const client = await clientFor(c, agent);
       try {
-        return runStateOf(await client.getTask(runId));
+        return runStateOf(await client.getTask(runId), requestLocale(c));
       } catch (e) {
-        if (e instanceof A2AError && e.code === ERR.taskNotFound) return { status: "missing", finalText: null, error: "對方找不到這個任務", pendingApprovals: 0 };
+        if (e instanceof A2AError && e.code === ERR.taskNotFound) return { status: "missing", finalText: null, error: tr(c, "console.theOtherSideCantFind"), pendingApprovals: 0 };
         throw e;
       }
     },
@@ -145,13 +153,14 @@ function cardToStore(d: Discovery): Record<string, unknown> {
 export function mountRemoteAgents(app: Hono<HonoEnv>, deps: AppDeps): ConsoleHooks {
   const client = remoteClient(deps);
 
-  const asBadInput = (e: unknown) => (e instanceof A2AError ? new BadInput(e.message) : e);
+  const asBadInput = (e: unknown) => (e instanceof A2AError ? new BadInput(messageOf(e)) : e);
 
   app.post("/console/a2a/discover", async (c) => {
     const body = await c.req.json().catch(() => ({}));
     try {
       const d = await discover(client.f, String(body.url ?? ""), typeof body.token === "string" && body.token.trim() ? body.token.trim() : null);
-      return c.json({ cardUrl: d.cardUrl, card: d.summary, interface: d.iface, auth: d.auth, authNote: d.authNote });
+      return c.json({ cardUrl: d.cardUrl, card: d.summary, interface: d.iface, auth: d.auth, // the only note chooseAuth gives (zh-TW) → the request's language
+      authNote: d.authNote === tz("a2a.theAgentUsesOauthOpenid") ? tr(c, "a2a.theAgentUsesOauthOpenid") : d.authNote });
     } catch (e) {
       throw asBadInput(e);
     }
@@ -159,7 +168,7 @@ export function mountRemoteAgents(app: Hono<HonoEnv>, deps: AppDeps): ConsoleHoo
 
   const remoteFields: ConsoleHooks["remoteFields"] = async (c, body, existing) => {
     const wanted = body.remoteProtocol;
-    if (wanted !== undefined && wanted !== null && !["auto", "a2a", "edgemind"].includes(wanted)) throw new BadInput("remoteProtocol 必須是 auto、a2a 或 edgemind");
+    if (wanted !== undefined && wanted !== null && !["auto", "a2a", "edgemind"].includes(wanted)) throw new BadInput(lmsg("console.remoteprotocolMustBeAutoA2a"));
     // an existing agent keeps its protocol unless one is asked for; a new one is detected unless one is asked for
     const asked: "auto" | RemoteProtocol = wanted === "a2a" || wanted === "edgemind" ? wanted : wanted === "auto" || !existing ? "auto" : protocolOf(existing);
     const rawUrl = body.remoteUrl !== undefined || !existing ? body.remoteUrl : existing.remoteUrl;
@@ -173,23 +182,23 @@ export function mountRemoteAgents(app: Hono<HonoEnv>, deps: AppDeps): ConsoleHoo
       // auto: the Agent Card first; an agent without one (404, not JSON…) may still be an EdgeMind with the Agent API
       let url: string;
       try {
-        url = normalizeAgentUrl(rawUrl, "Agent 網址");
+        url = normalizeAgentUrl(rawUrl, lmsg("common.agentUrl"));
       } catch (e) {
         throw asBadInput(e);
       }
       let found: Discovery | null = null;
-      let cardError = "";
+      let cardError: unknown = "";
       try {
         found = await discover(client.f, url, cred);
       } catch (e) {
-        cardError = (e as Error).message;
+        cardError = e;
       }
       if (found) out = await a2aFields(body, existing, rawUrl, cred, found);
       else {
         try {
           out = await legacyFields(body, existing, rawUrl, cred);
         } catch (e) {
-          throw new BadInput(`無法讀取對方的 Agent Card（${cardError}），也無法使用 EdgeMind Agent API：${(e as Error).message.replace(/^無法使用遠端 Agent API：/, "")}`);
+          throw new BadInput(lmsg("console.cantReadTheRemoteAgent", { a: cardError, e: unwrapLegacyError(e) }));
         }
       }
     }
@@ -213,7 +222,7 @@ export function mountRemoteAgents(app: Hono<HonoEnv>, deps: AppDeps): ConsoleHoo
   async function a2aFields(body: any, existing: AgentRow | undefined, rawUrl: unknown, cred: string | null, found?: Discovery): Promise<Record<string, unknown>> {
     let url: string;
     try {
-      url = normalizeAgentUrl(rawUrl, "Agent 網址");
+      url = normalizeAgentUrl(rawUrl, lmsg("common.agentUrl"));
     } catch (e) {
       throw asBadInput(e);
     }
@@ -223,17 +232,17 @@ export function mountRemoteAgents(app: Hono<HonoEnv>, deps: AppDeps): ConsoleHoo
       try {
         d = await discover(client.f, url, cred);
       } catch (e) {
-        throw new BadInput(`無法讀取對方的 Agent Card：${(e as Error).message}`);
+        throw new BadInput(lmsg("console.cantReadTheRemoteAgent2", { e }));
       }
     }
-    if (d.auth.type !== "none" && !cred) throw new BadInput("對方要求認證，請輸入 token / API key");
+    if (d.auth.type !== "none" && !cred) throw new BadInput(lmsg("console.theOtherSideRequiresAuthentication"));
     try {
       await new A2AClient(client.f, d.iface, d.auth, cred).verify();
     } catch (e) {
-      throw new BadInput(`無法連線對方的 A2A 端點：${(e as Error).message}`);
+      throw new BadInput(lmsg("console.cantReachTheRemoteA2a", { e }));
     }
     const skill = body.a2aSkill !== undefined ? (body.a2aSkill === null ? "" : String(body.a2aSkill).trim()) : (existing?.a2aSkill ?? "");
-    if (skill && d.summary.skills.length && !d.summary.skills.some((s) => s.id === skill)) throw new BadInput(`對方的 Agent Card 沒有這個 skill：${skill}`);
+    if (skill && d.summary.skills.length && !d.summary.skills.some((s) => s.id === skill)) throw new BadInput(lmsg("console.theRemoteAgentCardHas", { skill }));
     return {
       remoteUrl: url, remoteProtocol: "a2a", a2aSkill: skill || null, a2aCard: cardToStore(d), a2aInterface: d.iface, remoteAuth: d.auth, remoteProjectId: null,
     };
@@ -245,17 +254,17 @@ export function mountRemoteAgents(app: Hono<HonoEnv>, deps: AppDeps): ConsoleHoo
     let proj: string | null = existing?.remoteProjectId ?? null;
     if (body.remoteProjectId !== undefined) {
       const p = body.remoteProjectId === null ? "" : String(body.remoteProjectId).trim();
-      if (p && !/^[0-9a-f-]{36}$/i.test(p)) throw new BadInput("對方的專案 ID 格式錯誤");
+      if (p && !/^[0-9a-f-]{36}$/i.test(p)) throw new BadInput(lmsg("console.theRemoteProjectIdIs"));
       proj = p || null;
     }
-    if (!cred) throw new BadInput("請輸入遠端的 Agent API token");
+    if (!cred) throw new BadInput(lmsg("console.enterTheRemoteAgentApi"));
     let info;
     try {
       info = await client.legacy.info(url, cred);
     } catch (e) {
-      throw new BadInput(`無法使用遠端 Agent API：${(e as Error).message}`);
+      throw new BadInput(lmsg("console.cantUseTheRemoteAgent", { e }));
     }
-    if (proj && !info.projects?.some((p) => p.id === proj)) throw new BadInput("遠端沒有這個專案 ID");
+    if (proj && !info.projects?.some((p) => p.id === proj)) throw new BadInput(lmsg("console.theRemoteHasNoProject"));
     return { remoteUrl: url, remoteProtocol: "edgemind", remoteProjectId: proj, a2aSkill: null, a2aCard: null, a2aInterface: null, remoteAuth: null };
   }
 
@@ -290,7 +299,7 @@ export function mountRemoteAgents(app: Hono<HonoEnv>, deps: AppDeps): ConsoleHoo
           return approvals.map((x): InboxItemDTO => ({ ...base, id: `${a.id}:${t.id}:${x.toolCallId}`, toolCallId: x.toolCallId, toolName: x.toolName, args: x.args, kind: x.kind }));
         }
         const said = textOf(t.status.message?.parts);
-        const question = t.status.state === "TASK_STATE_AUTH_REQUIRED" ? `對方需要授權：${said || "請依對方的指示完成授權後回覆"}` : said || "對方需要更多資訊才能繼續";
+        const question = t.status.state === "TASK_STATE_AUTH_REQUIRED" ? tr(c, "console.theOtherSideNeedsAuthorization", { v: said || tr(c, "console.followTheirAuthorizationSteps") }) : said || tr(c, "console.theOtherSideNeedsMore");
         return [{ ...base, id: `${a.id}:${t.id}:`, toolCallId: "", toolName: "a2a_input", args: { question }, kind: "question" } as InboxItemDTO];
       } catch {
         return [];
@@ -301,20 +310,20 @@ export function mountRemoteAgents(app: Hono<HonoEnv>, deps: AppDeps): ConsoleHoo
 
   app.post("/console/remote-approvals", async (c) => {
     const body = await c.req.json().catch(() => ({}));
-    if (typeof body.agentId !== "string") throw new BadInput("缺少 agentId");
+    if (typeof body.agentId !== "string") throw new BadInput(lmsg("console.agentidIsMissing"));
     const [a] = await c.get("database").db.select().from(agents).where(eq(agents.id, body.agentId)).limit(1);
-    if (!a || a.kind !== "remote") throw new BadInput("找不到遠端 Agent");
-    if (typeof body.runId !== "string" || !body.runId) throw new BadInput("缺少 runId");
+    if (!a || a.kind !== "remote") throw new BadInput(lmsg("console.remoteAgentNotFound"));
+    if (typeof body.runId !== "string" || !body.runId) throw new BadInput(lmsg("console.runidIsMissing"));
     const answer = typeof body.answer === "string" ? body.answer.trim() : "";
     const decision = body.decision as ApprovalDecision | undefined;
-    if (!answer && !["allow_once", "allow_conversation", "deny"].includes(decision as string)) throw new BadInput("請提供 answer 或 decision");
+    if (!answer && !["allow_once", "allow_conversation", "deny"].includes(decision as string)) throw new BadInput(lmsg("console.provideAnAnswerOrA"));
     const word = decision === "allow_conversation" ? "approve_conversation" : decision === "deny" ? "deny" : "approve";
     if (protocolOf(a) === "edgemind") {
-      if (typeof body.toolCallId !== "string" || !body.toolCallId) throw new BadInput("缺少 runId 或 toolCallId");
+      if (typeof body.toolCallId !== "string" || !body.toolCallId) throw new BadInput(lmsg("console.runidOrToolcallidIsMissing"));
       try {
         return c.json(await client.legacy.decide(c, a, body.runId, body.toolCallId, answer ? { answer } : { decision }));
       } catch (e) {
-        throw new BadInput((e as Error).message);
+        throw new BadInput(messageOf(e));
       }
     }
     try {
@@ -328,7 +337,7 @@ export function mountRemoteAgents(app: Hono<HonoEnv>, deps: AppDeps): ConsoleHoo
       });
       return c.json({ ok: true });
     } catch (e) {
-      throw new BadInput((e as Error).message);
+      throw new BadInput(messageOf(e));
     }
   });
 

@@ -4,7 +4,7 @@
  * Output feeds the shared chunker (heading-aware for markdown, page numbers for PDF, row ranges for CSV).
  */
 import { chunkDocument, csvRecords, kbFormatOf, type Chunk, type ChunkOptions, type ParsedDocument } from "@edgemind/shared";
-import { t } from "@/i18n";
+import { t, t as i18nT } from "@/i18n";
 
 export const KB_ACCEPT = ".txt,.md,.markdown,.mdx,.csv,.tsv,.json,.jsonl,.html,.htm,.pdf,.docx,.log,.rst,.tex,.js,.mjs,.ts,.tsx,.jsx,.py,.go,.rs,.java,.kt,.swift,.c,.h,.cpp,.hpp,.cs,.php,.rb,.sh,.sql,.yaml,.yml,.toml,.ini,.xml,.css,.scss,.vue,.svelte";
 
@@ -53,7 +53,7 @@ export function htmlToMarkdown(html: string): string {
         }
       } else if (t === "img") {
         const alt = n.getAttribute("alt");
-        if (alt) out.push(`[圖片：${alt}]`);
+        if (alt) out.push(i18nT("kb.imagePlaceholder", { alt }));
       } else block(n);
     }
   };

@@ -32,6 +32,7 @@ import {
   A2AError, APPROVALS_EXTENSION, ERR, httpStatusOf, INTERRUPTED_STATES, normMessage, normState, parseVersion,
   task03, TERMINAL_STATES, textOf, type A2AVersion, type Message, type Task, type TaskState,
 } from "./protocol";
+import { errorText, lmsg, type Locale, messageOf, requestLocale, t, tr, tz } from "../i18n";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
@@ -58,7 +59,7 @@ export interface A2AServerSettings {
   /** The legacy EdgeMind Agent API (/api/agent-api/v1, routes/agent-api.ts): on unless turned off, independent of `enabled`. */
   agentApiEnabled: boolean;
 }
-const DEFAULTS: A2AServerSettings = { enabled: false, name: "EdgeMind", description: "EdgeMind 個人 AI agent", defaultProjectId: null, projectIds: null, agentApiEnabled: true };
+const DEFAULTS: A2AServerSettings = { enabled: false, name: "EdgeMind", description: tz("a2a.edgemindPersonalAiAgent"), defaultProjectId: null, projectIds: null, agentApiEnabled: true };
 
 export async function sha256Hex(s: string): Promise<string> {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
@@ -71,7 +72,8 @@ export async function loadA2ASettings(c: Ctx): Promise<A2AServerSettings> {
   return {
     enabled: v.enabled === true,
     name: typeof v.name === "string" && v.name.trim() ? v.name : DEFAULTS.name,
-    description: typeof v.description === "string" && v.description.trim() ? v.description : DEFAULTS.description,
+    // unset (or the stored zh-TW default) ⇒ the default description in the request's language
+    description: typeof v.description === "string" && v.description.trim() && v.description !== DEFAULTS.description ? v.description : tr(c, "a2a.edgemindPersonalAiAgent"),
     defaultProjectId: typeof v.defaultProjectId === "string" ? v.defaultProjectId : null,
     projectIds: Array.isArray(v.projectIds) ? v.projectIds.filter((x) => typeof x === "string") : null,
     agentApiEnabled: v.agentApiEnabled !== false,
@@ -101,7 +103,7 @@ export async function listTokens(c: Context<HonoEnv>) {
   return c.json({ tokens: rows.map((t) => ({ id: t.id, name: t.name, preview: t.preview, lastUsedAt: t.lastUsedAt?.toISOString() ?? null, createdAt: t.createdAt.toISOString() })) });
 }
 
-export async function createToken(c: Context<HonoEnv>, defaultName = "A2A 用戶端") {
+export async function createToken(c: Context<HonoEnv>, defaultName = tr(c, "a2a.a2aClient")) {
   const body = await c.req.json().catch(() => ({}));
   const name = typeof body.name === "string" && body.name.trim() ? body.name.trim().slice(0, 60) : defaultName;
   const token = `${TOKEN_PREFIX}${randomToken(32)}`;
@@ -132,8 +134,8 @@ export async function buildCard(c: Ctx, origin: string, s: A2AServerSettings) {
   const e = endpoints(origin);
   const ps = await skillProjects(c, s);
   const skills = [
-    { id: GENERAL_SKILL, name: "一般", description: s.defaultProjectId ? "交給預設專案處理的一般任務" : "一般任務（不屬於任何專案）", tags: ["general"], inputModes: ["text/plain"], outputModes: ["text/plain"] },
-    ...ps.map((p) => ({ id: p.id, name: p.name, description: (p.description ?? "").trim() || `EdgeMind 專案「${p.name}」`, tags: ["project"], inputModes: ["text/plain"], outputModes: ["text/plain"] })),
+    { id: GENERAL_SKILL, name: tr(c, "a2a.normal"), description: s.defaultProjectId ? tr(c, "a2a.generalTasksHandledByThe") : tr(c, "a2a.generalTasksNotInAny"), tags: ["general"], inputModes: ["text/plain"], outputModes: ["text/plain"] },
+    ...ps.map((p) => ({ id: p.id, name: p.name, description: (p.description ?? "").trim() || tr(c, "a2a.edgemindProject", { name: p.name }), tags: ["project"], inputModes: ["text/plain"], outputModes: ["text/plain"] })),
   ];
   return {
     name: s.name,
@@ -149,10 +151,10 @@ export async function buildCard(c: Ctx, origin: string, s: A2AServerSettings) {
       streaming: false,
       pushNotifications: false,
       extendedAgentCard: false,
-      extensions: [{ uri: APPROVALS_EXTENSION, description: "需要批准的工具呼叫以結構化資料附在 input-required 狀態中，可用資料回覆批准或拒絕", required: false }],
+      extensions: [{ uri: APPROVALS_EXTENSION, description: tr(c, "a2a.toolCallsThatNeedApproval"), required: false }],
     },
     // one object read by both dialects: v1.0 reads httpAuthSecurityScheme, v0.3 reads type / scheme
-    securitySchemes: { bearer: { httpAuthSecurityScheme: { scheme: "Bearer", description: "設定 → A2A 產生的 token（em_…）" }, type: "http", scheme: "bearer" } },
+    securitySchemes: { bearer: { httpAuthSecurityScheme: { scheme: "Bearer", description: tr(c, "a2a.aTokenGeneratedInSettings") }, type: "http", scheme: "bearer" } },
     securityRequirements: [{ schemes: { bearer: { list: [] } } }],
     security: [{ bearer: [] }],
     defaultInputModes: ["text/plain"],
@@ -204,17 +206,17 @@ async function pendingOf(c: Ctx, runId: string): Promise<ApprovalRow[]> {
     .where(and(eq(toolApprovals.runId, runId), eq(toolApprovals.status, "pending"), sql`${toolApprovals.kind} <> 'client'`)).orderBy(toolApprovals.createdAt);
 }
 
-function describeApprovals(list: ApprovalRow[]): string {
+function describeApprovals(list: ApprovalRow[], locale: Locale): string {
   const lines = list.map((a) => {
     if (a.kind === "question") {
       const q = (a.args as { question?: string; choices?: string[] } | null) ?? {};
-      return `問題：${q.question ?? ""}${q.choices?.length ? `（選項：${q.choices.join(" / ")}）` : ""}`;
+      return t(locale, "a2a.question", { question: q.question ?? "", choices: q.choices?.length ? t(locale, "a2a.choices", { choices: q.choices.join(" / ") }) : "" });
     }
     const args = JSON.stringify(a.args ?? {});
-    return `需要批准工具呼叫 ${a.toolName}：${args.length > 300 ? `${args.slice(0, 300)}…` : args}`;
+    return t(locale, "a2a.approvalNeededForToolCall", { toolName: a.toolName, args: args.length > 300 ? `${args.slice(0, 300)}…` : args });
   });
   const hasApproval = list.some((a) => a.kind !== "question");
-  return [...lines, hasApproval ? "回覆 approve（允許一次）、approve_conversation（本對話都允許）或 deny（拒絕）。Reply approve / approve_conversation / deny." : "請直接回覆答案。Reply with the answer."].join("\n");
+  return [...lines, hasApproval ? t(locale, "a2a.replyApproveAllowOnceApprove") : t(locale, "a2a.replyWithTheAnswer")].join("\n");
 }
 
 export async function taskOf(c: Ctx, run: RunRow): Promise<Task> {
@@ -224,7 +226,7 @@ export async function taskOf(c: Ctx, run: RunRow): Promise<Task> {
   if (status === "waiting_approval") {
     const list = await pendingOf(c, run.id);
     task.status.message = agentMsg(ids, [
-      { text: describeApprovals(list) },
+      { text: describeApprovals(list, requestLocale(c)) },
       {
         data: { approvals: list.map((a) => ({ toolCallId: a.toolCallId, toolName: a.toolName, kind: a.kind === "question" ? "question" : "approval", args: a.args ?? {} })) },
         mediaType: "application/json", metadata: { extension: APPROVALS_EXTENSION },
@@ -234,7 +236,7 @@ export async function taskOf(c: Ctx, run: RunRow): Promise<Task> {
     const text = (await runFinalText(c.get("database"), run.id)) ?? "";
     task.artifacts = [{ artifactId: `${run.id}-result`, name: "result", parts: [{ text }] }];
   } else if (status === "failed" || status === "stopped") {
-    task.status.message = agentMsg(ids, [{ text: run.error || (status === "stopped" ? "已取消" : "執行失敗") }]);
+    task.status.message = agentMsg(ids, [{ text: run.error || (status === "stopped" ? tr(c, "common.cancelled") : tr(c, "common.runFailed")) }]);
   }
   return task;
 }
@@ -282,12 +284,12 @@ function decisionOf(raw: unknown): ApprovalDecision | null {
 /** A message on an input-required task: decide its pending approvals / answer its questions. */
 async function answerTask(o: OpCtx, run: RunRow, msg: Message) {
   const pending = await pendingOf(o.c, run.id);
-  if (!pending.length) throw new A2AError(ERR.unsupported, "這個任務沒有等待中的批准或提問");
+  if (!pending.length) throw new A2AError(ERR.unsupported, lmsg("a2a.thisTaskHasNoPending"));
   const decide = async (a: ApprovalRow, decision: ApprovalDecision, answer?: string) => {
     const res = await o.chat.decide(o.c, run.id, a.toolCallId, decision, a.kind === "question" ? answer : undefined);
     if (res.status >= 400) {
       const b = (await res.json().catch(() => ({}))) as { message?: string };
-      throw new A2AError(res.status === 404 ? ERR.taskNotFound : ERR.invalidParams, b.message ?? `無法處理（HTTP ${res.status}）`);
+      throw new A2AError(res.status === 404 ? ERR.taskNotFound : ERR.invalidParams, b.message ?? lmsg("a2a.couldntProcessTheRequestHttp", { status: res.status }));
     }
   };
   // structured answers (approvals extension): { approvals: [{ toolCallId, decision?, answer? }] } or one such object
@@ -296,27 +298,27 @@ async function answerTask(o: OpCtx, run: RunRow, msg: Message) {
   if (items.length) {
     for (const it of items) {
       const a = pending.find((p) => p.toolCallId === it.toolCallId);
-      if (!a) throw new A2AError(ERR.invalidParams, `找不到待處理的 toolCallId：${String(it.toolCallId)}`);
+      if (!a) throw new A2AError(ERR.invalidParams, lmsg("a2a.noPendingToolcallid", { toolCallId: String(it.toolCallId) }));
       if (a.kind === "question") {
         const ans = typeof it.answer === "string" ? it.answer.trim() : "";
         if (ans) await decide(a, "allow_once", ans.slice(0, 20_000));
         else if (decisionOf(it.decision) === "deny") await decide(a, "deny");
-        else throw new A2AError(ERR.invalidParams, "提問需要 answer");
+        else throw new A2AError(ERR.invalidParams, lmsg("a2a.aQuestionNeedsAnAnswer"));
       } else {
         const d = decisionOf(it.decision);
-        if (!d) throw new A2AError(ERR.invalidParams, "decision 必須是 approve、approve_conversation 或 deny");
+        if (!d) throw new A2AError(ERR.invalidParams, lmsg("a2a.decisionMustBeApproveApprove"));
         await decide(a, d);
       }
     }
     return;
   }
   const text = textOf(msg.parts);
-  if (!text) throw new A2AError(ERR.invalidParams, "請以文字回覆");
+  if (!text) throw new A2AError(ERR.invalidParams, lmsg("a2a.replyWithText"));
   const questions = pending.filter((a) => a.kind === "question");
   const approvals = pending.filter((a) => a.kind !== "question");
   if (approvals.length) {
     const d = decisionOf(text);
-    if (!d) throw new A2AError(ERR.invalidParams, "這個任務在等待工具批准：請回覆 approve、approve_conversation 或 deny");
+    if (!d) throw new A2AError(ERR.invalidParams, lmsg("a2a.thisTaskIsWaitingFor"));
     for (const a of approvals) await decide(a, d);
     return;
   }
@@ -326,10 +328,10 @@ async function answerTask(o: OpCtx, run: RunRow, msg: Message) {
 
 async function sendMessage(o: OpCtx, params: any): Promise<Task> {
   const c = o.c;
-  if (!params || typeof params !== "object" || !params.message || typeof params.message !== "object") throw new A2AError(ERR.invalidParams, "缺少 message");
+  if (!params || typeof params !== "object" || !params.message || typeof params.message !== "object") throw new A2AError(ERR.invalidParams, lmsg("a2a.messageIsMissing"));
   const msg = normMessage(params.message);
-  if (!msg.parts.length) throw new A2AError(ERR.invalidParams, "message.parts 不可為空");
-  if (msg.parts.some((p) => p.raw !== undefined)) throw new A2AError(ERR.contentType, "不支援直接傳送檔案內容；請改用文字或檔案網址");
+  if (!msg.parts.length) throw new A2AError(ERR.invalidParams, lmsg("a2a.messagePartsMustNotBe"));
+  if (msg.parts.some((p) => p.raw !== undefined)) throw new A2AError(ERR.contentType, lmsg("a2a.sendingFileContentsDirectlyIsnt"));
   const cfg = (params.configuration ?? {}) as { returnImmediately?: boolean; blocking?: boolean };
   const blocking = o.version === "1.0" ? cfg.returnImmediately !== true : cfg.blocking === true;
   const db = c.get("database").db;
@@ -337,27 +339,27 @@ async function sendMessage(o: OpCtx, params: any): Promise<Task> {
   // continue a task (an answer to its input-required state)
   if (msg.taskId) {
     const run = await visibleRun(c, msg.taskId);
-    if (!run) throw new A2AError(ERR.taskNotFound, "找不到這個任務");
-    if (msg.contextId && msg.contextId !== run.conversationId) throw new A2AError(ERR.invalidParams, "contextId 與任務不符");
+    if (!run) throw new A2AError(ERR.taskNotFound, lmsg("a2a.taskNotFound"));
+    if (msg.contextId && msg.contextId !== run.conversationId) throw new A2AError(ERR.invalidParams, lmsg("a2a.contextidDoesntMatchTheTask"));
     const st = stateOf(run.status as RunStatus);
-    if (TERMINAL_STATES.includes(st)) throw new A2AError(ERR.unsupported, "任務已結束，不能再傳訊息；請在同一個 contextId 開新任務");
-    if (st !== "TASK_STATE_INPUT_REQUIRED") throw new A2AError(ERR.unsupported, "任務仍在執行中，只有在 input-required 時才能回覆");
+    if (TERMINAL_STATES.includes(st)) throw new A2AError(ERR.unsupported, lmsg("a2a.theTaskHasEndedAnd"));
+    if (st !== "TASK_STATE_INPUT_REQUIRED") throw new A2AError(ERR.unsupported, lmsg("a2a.theTaskIsStillRunning"));
     await answerTask(o, run, msg);
     return taskOf(c, blocking ? await settle(c, run.id, BLOCK_MS) : (await getRun(c.get("database"), run.id))!);
   }
 
-  const text = [textOf(msg.parts), ...msg.parts.flatMap((p) => (p.url ? [`[附件] ${p.filename ?? ""} ${p.url}`.trim()] : [])),
-    ...msg.parts.flatMap((p) => (p.data !== undefined ? [`[資料] ${JSON.stringify(p.data).slice(0, 10_000)}`] : []))].filter(Boolean).join("\n");
-  if (!text) throw new A2AError(ERR.invalidParams, "訊息沒有文字內容");
-  if (text.length > MAX_TEXT) throw new A2AError(ERR.invalidParams, "訊息過長");
+  const text = [textOf(msg.parts), ...msg.parts.flatMap((p) => (p.url ? [tz("a2a.attachment", { filename: p.filename ?? "", url: p.url }).trim()] : [])),
+    ...msg.parts.flatMap((p) => (p.data !== undefined ? [tz("a2a.data", { data: JSON.stringify(p.data).slice(0, 10_000) })] : []))].filter(Boolean).join("\n");
+  if (!text) throw new A2AError(ERR.invalidParams, lmsg("a2a.theMessageHasNoText"));
+  if (text.length > MAX_TEXT) throw new A2AError(ERR.invalidParams, lmsg("common.theMessageIsTooLong"));
 
   let started: { runId: string; conversationId: string };
   if (msg.contextId) {
     // a new task in an existing context (only contexts this server created)
     const [conv] = isUuid(msg.contextId) ? await db.select().from(conversations).where(eq(conversations.id, msg.contextId)).limit(1) : [];
-    if (!conv || !VISIBLE_ORIGINS.includes(conv.origin ?? "")) throw new A2AError(ERR.invalidParams, "不接受這個 contextId（只能沿用本伺服器回傳過的 contextId）");
+    if (!conv || !VISIBLE_ORIGINS.includes(conv.origin ?? "")) throw new A2AError(ERR.invalidParams, lmsg("a2a.thisContextidIsntAcceptedOnly"));
     const r = await o.chat.startTurn(c, { conversationId: conv.id, prompt: text });
-    if ("busy" in r) throw new A2AError(ERR.unsupported, `這個 context 還有任務在執行（${r.runId}）；請等它結束或回覆它`);
+    if ("busy" in r) throw new A2AError(ERR.unsupported, lmsg("a2a.aTaskIsStillRunning", { runId: r.runId }));
     started = r;
   } else {
     const meta = { ...(params.metadata ?? {}), ...(msg.metadata ?? {}) } as Record<string, unknown>;
@@ -365,7 +367,7 @@ async function sendMessage(o: OpCtx, params: any): Promise<Task> {
     let projectId = o.settings.defaultProjectId;
     if (skill && skill !== GENERAL_SKILL) {
       const ps = await skillProjects(c, o.settings);
-      if (!ps.some((p) => p.id === skill)) throw new A2AError(ERR.invalidParams, `沒有這個 skill：${skill}`);
+      if (!ps.some((p) => p.id === skill)) throw new A2AError(ERR.invalidParams, lmsg("a2a.noSuchSkill", { skill }));
       projectId = skill;
     }
     if (projectId) {
@@ -381,14 +383,14 @@ async function sendMessage(o: OpCtx, params: any): Promise<Task> {
 
 async function getTask(o: OpCtx, params: any): Promise<Task> {
   const run = await visibleRun(o.c, params?.id);
-  if (!run) throw new A2AError(ERR.taskNotFound, "找不到這個任務");
+  if (!run) throw new A2AError(ERR.taskNotFound, lmsg("a2a.taskNotFound"));
   return taskOf(o.c, run);
 }
 
 async function cancelTask(o: OpCtx, params: any): Promise<Task> {
   const run = await visibleRun(o.c, params?.id);
-  if (!run) throw new A2AError(ERR.taskNotFound, "找不到這個任務");
-  if (TERMINAL_RUN_STATUSES.includes(run.status as RunStatus)) throw new A2AError(ERR.taskNotCancelable, "任務已結束，無法取消");
+  if (!run) throw new A2AError(ERR.taskNotFound, lmsg("a2a.taskNotFound"));
+  if (TERMINAL_RUN_STATUSES.includes(run.status as RunStatus)) throw new A2AError(ERR.taskNotCancelable, lmsg("a2a.theTaskHasEndedAnd2"));
   await stopLocalRun(o.c.get("database"), run.id);
   return taskOf(o.c, (await getRun(o.c.get("database"), run.id))!);
 }
@@ -408,7 +410,7 @@ async function listTasks(o: OpCtx, params: any) {
   }
   if (p.statusTimestampAfter) {
     const t = new Date(String(p.statusTimestampAfter));
-    if (Number.isNaN(t.getTime())) throw new A2AError(ERR.invalidParams, "statusTimestampAfter 必須是 ISO 8601 時間");
+    if (Number.isNaN(t.getTime())) throw new A2AError(ERR.invalidParams, lmsg("a2a.statustimestampafterMustBeAnIso"));
     conds.push(sql`${runs.updatedAt} > ${t.toISOString()}`);
   }
   const db = o.c.get("database").db;
@@ -418,9 +420,9 @@ async function listTasks(o: OpCtx, params: any) {
     try {
       cur = JSON.parse(atob(String(p.pageToken)));
     } catch {
-      throw new A2AError(ERR.invalidParams, "pageToken 無效");
+      throw new A2AError(ERR.invalidParams, lmsg("a2a.invalidPagetoken"));
     }
-    if (!isUuid(cur.id) || Number.isNaN(new Date(cur.t).getTime())) throw new A2AError(ERR.invalidParams, "pageToken 無效");
+    if (!isUuid(cur.id) || Number.isNaN(new Date(cur.t).getTime())) throw new A2AError(ERR.invalidParams, lmsg("a2a.invalidPagetoken"));
     conds.push(or(lt(runs.updatedAt, new Date(cur.t)), and(eq(runs.updatedAt, new Date(cur.t)), lt(runs.id, cur.id)))!);
   }
   const rows = await db.select({ id: runs.id }).from(runs).innerJoin(conversations, eq(conversations.id, runs.conversationId))
@@ -459,11 +461,11 @@ async function rpcDispatch(o: OpCtx, method: string, params: any): Promise<unkno
     case "CancelTask": case "tasks/cancel": return out(await cancelTask(o, params));
     case "ListTasks": return listTasks(o, params);
     case "SendStreamingMessage": case "message/stream": case "SubscribeToTask": case "tasks/resubscribe":
-      throw new A2AError(ERR.unsupported, "這個 agent 不支援串流（capabilities.streaming = false），請用 SendMessage 並以 GetTask 輪詢");
+      throw new A2AError(ERR.unsupported, lmsg("a2a.thisAgentDoesntSupportStreaming"));
     case "GetExtendedAgentCard": case "agent/getAuthenticatedExtendedCard":
-      throw new A2AError(ERR.unsupported, "這個 agent 沒有擴充 Agent Card");
+      throw new A2AError(ERR.unsupported, lmsg("a2a.thisAgentHasNoExtended"));
     default:
-      if (method.toLowerCase().includes("pushnotification")) throw new A2AError(ERR.pushNotSupported, "這個 agent 不支援推送通知");
+      if (method.toLowerCase().includes("pushnotification")) throw new A2AError(ERR.pushNotSupported, lmsg("a2a.thisAgentDoesntSupportPush"));
       throw new A2AError(ERR.methodNotFound, `Method not found: ${method}`);
   }
 }
@@ -487,11 +489,11 @@ export function mountA2AServer(app: Hono<HonoEnv>, chat: ChatApi) {
     if (body.name !== undefined) next.name = String(body.name).trim().slice(0, 80) || DEFAULTS.name;
     if (body.description !== undefined) next.description = String(body.description).trim().slice(0, 500) || DEFAULTS.description;
     if (body.defaultProjectId !== undefined) {
-      if (body.defaultProjectId !== null && !isUuid(body.defaultProjectId)) throw new BadInput("預設專案 ID 格式錯誤");
+      if (body.defaultProjectId !== null && !isUuid(body.defaultProjectId)) throw new BadInput(lmsg("a2a.theDefaultProjectIdIs"));
       next.defaultProjectId = body.defaultProjectId;
     }
     if (body.projectIds !== undefined) {
-      if (body.projectIds !== null && (!Array.isArray(body.projectIds) || !body.projectIds.every(isUuid))) throw new BadInput("projectIds 必須是專案 ID 陣列或 null");
+      if (body.projectIds !== null && (!Array.isArray(body.projectIds) || !body.projectIds.every(isUuid))) throw new BadInput(lmsg("a2a.projectidsMustBeAnArray"));
       next.projectIds = body.projectIds;
     }
     await c.get("database").db.insert(settings).values({ key: A2A_SETTINGS_KEY, value: next })
@@ -505,7 +507,7 @@ export function mountA2AServer(app: Hono<HonoEnv>, chat: ChatApi) {
 
   // ------------------------------------------------ public card, Bearer-authenticated protocol
 
-  const disabled = (c: Context<HonoEnv>) => c.json({ error: "not_found", message: "這個部署沒有開啟 A2A" }, 404);
+  const disabled = (c: Context<HonoEnv>) => c.json({ error: "not_found", message: tr(c, "a2a.thisDeploymentHasntEnabledA2a") }, 404);
 
   app.get("/a2a/agent-card.json", async (c) => {
     const s = await loadA2ASettings(c);
@@ -528,8 +530,8 @@ export function mountA2AServer(app: Hono<HonoEnv>, chat: ChatApi) {
       : c.json({ jsonrpc: "2.0", id: null, error: { code: -32000, message } }, 401, challenge));
     const header = c.req.header("authorization");
     const given = /^Bearer\s+(\S+)$/i.exec(header ?? "")?.[1];
-    if (!given || !given.startsWith(TOKEN_PREFIX)) return fail("需要 Bearer token（設定 → A2A 產生）");
-    if (!(await tokenFromHeader(c, header))) return fail("token 無效或已撤銷");
+    if (!given || !given.startsWith(TOKEN_PREFIX)) return fail(tr(c, "a2a.aBearerTokenIsRequired"));
+    if (!(await tokenFromHeader(c, header))) return fail(tr(c, "a2a.theTokenIsInvalidOr"));
     return next();
   };
   app.use("/a2a", auth);
@@ -544,14 +546,14 @@ export function mountA2AServer(app: Hono<HonoEnv>, chat: ChatApi) {
     } catch {
       return c.json({ jsonrpc: "2.0", id: null, error: { code: ERR.parse, message: "Invalid JSON payload" } });
     }
-    if (Array.isArray(req)) return c.json({ jsonrpc: "2.0", id: null, error: { code: ERR.invalidRequest, message: "不支援批次請求" } });
+    if (Array.isArray(req)) return c.json({ jsonrpc: "2.0", id: null, error: { code: ERR.invalidRequest, message: tr(c, "a2a.batchRequestsArentSupported") } });
     const id = req && (typeof req.id === "string" || typeof req.id === "number") ? req.id : null;
     if (!req || req.jsonrpc !== "2.0" || typeof req.method !== "string") return c.json({ jsonrpc: "2.0", id, error: { code: ERR.invalidRequest, message: "Request payload validation error" } });
     const header = c.req.header("a2a-version") ?? c.req.query("A2A-Version");
     let version: A2AVersion | null;
     if (header) {
       version = parseVersion(header);
-      if (!version) return c.json({ jsonrpc: "2.0", id, error: new A2AError(ERR.versionNotSupported, `不支援 A2A ${header}；支援 1.0、0.3`).toJsonRpc() });
+      if (!version) return c.json({ jsonrpc: "2.0", id, error: new A2AError(ERR.versionNotSupported, lmsg("a2a.a2aIsntSupported10", { header })).toJsonRpc(requestLocale(c)) });
       const known = version === "1.0" ? METHODS_10 : METHODS_03;
       if (!known.has(req.method)) return c.json({ jsonrpc: "2.0", id, error: { code: ERR.methodNotFound, message: `Method not found in A2A ${version}: ${req.method}` } });
     } else {
@@ -562,8 +564,8 @@ export function mountA2AServer(app: Hono<HonoEnv>, chat: ChatApi) {
       const result = await rpcDispatch(opCtx(c, version), req.method, req.params ?? {});
       return c.json({ jsonrpc: "2.0", id, result });
     } catch (e) {
-      if (e instanceof A2AError) return c.json({ jsonrpc: "2.0", id, error: e.toJsonRpc() });
-      if (e instanceof BadInput) return c.json({ jsonrpc: "2.0", id, error: { code: ERR.invalidParams, message: e.message } });
+      if (e instanceof A2AError) return c.json({ jsonrpc: "2.0", id, error: e.toJsonRpc(requestLocale(c)) });
+      if (e instanceof BadInput) return c.json({ jsonrpc: "2.0", id, error: { code: ERR.invalidParams, message: errorText(requestLocale(c), e) } });
       console.error("[edgemind] a2a", e);
       return c.json({ jsonrpc: "2.0", id, error: { code: ERR.internal, message: "Internal error" } });
     }
@@ -574,12 +576,12 @@ export function mountA2AServer(app: Hono<HonoEnv>, chat: ChatApi) {
     const ct = { "content-type": "application/a2a+json" };
     const err = (e: A2AError) => {
       const status = e.httpStatus ?? httpStatusOf(e.code);
-      const j = e.toJsonRpc();
-      return c.body(JSON.stringify({ error: { code: status, status: status === 404 ? "NOT_FOUND" : status === 500 ? "INTERNAL" : "FAILED_PRECONDITION", message: e.message, ...(j.data ? { details: j.data } : {}) } }), status as 400, ct);
+      const j = e.toJsonRpc(requestLocale(c));
+      return c.body(JSON.stringify({ error: { code: status, status: status === 404 ? "NOT_FOUND" : status === 500 ? "INTERNAL" : "FAILED_PRECONDITION", message: j.message, ...(j.data ? { details: j.data } : {}) } }), status as 400, ct);
     };
     const ok = (body: unknown) => c.body(JSON.stringify(body), 200, ct);
     const header = c.req.header("a2a-version") ?? c.req.query("A2A-Version");
-    if (header && parseVersion(header) !== "1.0") return err(new A2AError(ERR.versionNotSupported, `這個介面只支援 A2A 1.0（收到 ${header}）`));
+    if (header && parseVersion(header) !== "1.0") return err(new A2AError(ERR.versionNotSupported, lmsg("a2a.thisInterfaceOnlySupportsA2a", { header })));
     const path = decodeURIComponent(new URL(c.req.url).pathname.replace(/^.*\/a2a\/rest/, ""));
     const method = c.req.method;
     const o = opCtx(c, "1.0");
@@ -589,9 +591,9 @@ export function mountA2AServer(app: Hono<HonoEnv>, chat: ChatApi) {
         if (!body) throw new A2AError(ERR.invalidParams, "Invalid JSON payload");
         return ok({ task: await sendMessage(o, body) });
       }
-      if (method === "POST" && (path === "/message:stream" || /^\/tasks\/[^/]+:subscribe$/.test(path))) throw new A2AError(ERR.unsupported, "這個 agent 不支援串流");
-      if (method === "GET" && path === "/extendedAgentCard") throw new A2AError(ERR.unsupported, "這個 agent 沒有擴充 Agent Card");
-      if (/^\/tasks\/[^/]+\/pushNotificationConfigs/.test(path)) throw new A2AError(ERR.pushNotSupported, "這個 agent 不支援推送通知");
+      if (method === "POST" && (path === "/message:stream" || /^\/tasks\/[^/]+:subscribe$/.test(path))) throw new A2AError(ERR.unsupported, lmsg("a2a.thisAgentDoesntSupportStreaming2"));
+      if (method === "GET" && path === "/extendedAgentCard") throw new A2AError(ERR.unsupported, lmsg("a2a.thisAgentHasNoExtended"));
+      if (/^\/tasks\/[^/]+\/pushNotificationConfigs/.test(path)) throw new A2AError(ERR.pushNotSupported, lmsg("a2a.thisAgentDoesntSupportPush"));
       if (method === "GET" && path === "/tasks") {
         const q = c.req.query();
         return ok(await listTasks(o, q));
@@ -600,10 +602,10 @@ export function mountA2AServer(app: Hono<HonoEnv>, chat: ChatApi) {
       if (method === "GET" && m) return ok(await getTask(o, { id: m[1] }));
       m = /^\/tasks\/([^/:]+):cancel$/.exec(path);
       if (method === "POST" && m) return ok(await cancelTask(o, { id: m[1] }));
-      throw new A2AError(ERR.methodNotFound, `找不到 ${method} ${path}`, 404);
+      throw new A2AError(ERR.methodNotFound, lmsg("a2a.notFound", { method, path }), 404);
     } catch (e) {
       if (e instanceof A2AError) return err(e);
-      if (e instanceof BadInput) return err(new A2AError(ERR.invalidParams, e.message));
+      if (e instanceof BadInput) return err(new A2AError(ERR.invalidParams, messageOf(e)));
       console.error("[edgemind] a2a rest", e);
       return err(new A2AError(ERR.internal, "Internal error", 500));
     }

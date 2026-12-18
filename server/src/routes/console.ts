@@ -26,6 +26,7 @@ import { HINT_KEY } from "../scheduler/hint";
 import { consoleRunOwners, Orchestrator, type OrchestratorDeps } from "../console/orchestrator";
 import { protocolOf, type AgentRow, type Runner } from "../console/runners";
 import type { ChatApi } from "./chat";
+import { lmsg, tr } from "../i18n";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
@@ -159,10 +160,10 @@ export function mountConsole(app: Hono<HonoEnv>, chat: ChatApi, deps: AppDeps, h
     const recentTasks = await db.select().from(agentTasks).orderBy(desc(agentTasks.updatedAt)).limit(15);
     const recentMsgs = await db.select({ m: groupMessages, g: groupChats.title }).from(groupMessages).innerJoin(groupChats, eq(groupChats.id, groupMessages.groupId))
       .where(sql`${groupMessages.senderType} <> 'user'`).orderBy(desc(groupMessages.createdAt)).limit(15);
-    const STATUS_TEXT: Record<string, string> = { queued: "排隊中", running: "執行中", waiting_approval: "等待批准", done: "完成", failed: "失敗", cancelled: "已取消" };
+    const STATUS_TEXT: Record<string, string> = { queued: tr(c, "console.queued"), running: tr(c, "console.running"), waiting_approval: tr(c, "console.awaitingApproval"), done: tr(c, "console.done"), failed: tr(c, "console.failed"), cancelled: tr(c, "common.cancelled") };
     const activity: ConsoleOverviewDTO["activity"] = [
-      ...recentTasks.map((t) => ({ at: t.updatedAt.toISOString(), agentId: t.agentId, kind: "task" as const, text: `任務「${t.title}」${STATUS_TEXT[t.status] ?? t.status}`, link: t.conversationId ? `/c/${t.conversationId}` : null })),
-      ...recentMsgs.map(({ m, g }) => ({ at: m.createdAt.toISOString(), agentId: m.agentId, kind: "group" as const, text: `在「${g}」：${m.text.slice(0, 80)}`, link: `/console?tab=groups&group=${m.groupId}` })),
+      ...recentTasks.map((t) => ({ at: t.updatedAt.toISOString(), agentId: t.agentId, kind: "task" as const, text: tr(c, "console.task2", { title: t.title, status: STATUS_TEXT[t.status] ?? t.status }), link: t.conversationId ? `/c/${t.conversationId}` : null })),
+      ...recentMsgs.map(({ m, g }) => ({ at: m.createdAt.toISOString(), agentId: m.agentId, kind: "group" as const, text: tr(c, "console.in", { group: g, text: m.text.slice(0, 80) }), link: `/console?tab=groups&group=${m.groupId}` })),
     ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 20);
 
     const [tot] = await database.query<{ queued: number; running: number; waiting: number; done_today: number; failed_today: number }>(
@@ -193,22 +194,22 @@ export function mountConsole(app: Hono<HonoEnv>, chat: ChatApi, deps: AppDeps, h
     const out: Partial<typeof agents.$inferInsert> & Record<string, unknown> = {};
     if (body.name !== undefined || !existing) {
       const name = typeof body.name === "string" ? body.name.trim() : "";
-      if (!name) throw new BadInput("請輸入 Agent 名稱");
-      if (name.length > 40) throw new BadInput("名稱最多 40 個字");
-      if (/[@\n\r\t]/.test(name)) throw new BadInput("名稱不可包含 @ 或換行");
+      if (!name) throw new BadInput(lmsg("console.enterAnAgentName"));
+      if (name.length > 40) throw new BadInput(lmsg("console.namesCanBeAtMost"));
+      if (/[@\n\r\t]/.test(name)) throw new BadInput(lmsg("console.namesCantContainOrLine"));
       const [dup] = await db.select({ id: agents.id }).from(agents).where(sql`lower(${agents.name}) = lower(${name})`).limit(1);
-      if (dup && dup.id !== existing?.id) throw new BadInput("已有同名的 Agent");
+      if (dup && dup.id !== existing?.id) throw new BadInput(lmsg("console.anAgentWithThatName"));
       out.name = name;
     }
     if (body.description !== undefined) out.description = String(body.description ?? "").slice(0, 500);
     if (body.avatar !== undefined) out.avatar = String(body.avatar ?? "").trim().slice(0, 8) || "🤖";
     if (body.instructions !== undefined) out.instructions = String(body.instructions ?? "").slice(0, 20_000);
     const kind = body.kind ?? existing?.kind ?? "local";
-    if (kind !== "local" && kind !== "remote") throw new BadInput("kind 必須是 local 或 remote");
-    if (existing && body.kind !== undefined && body.kind !== existing.kind) throw new BadInput("建立後不能變更 Agent 類型");
+    if (kind !== "local" && kind !== "remote") throw new BadInput(lmsg("console.kindMustBeLocalOr"));
+    if (existing && body.kind !== undefined && body.kind !== existing.kind) throw new BadInput(lmsg("console.theAgentTypeCantBe"));
     out.kind = kind;
     if (kind === "remote") {
-      if (!hooks.remoteFields) throw new BadInput("這個部署不支援遠端 Agent");
+      if (!hooks.remoteFields) throw new BadInput(lmsg("console.thisDeploymentDoesntSupportRemote"));
       // (re)verify the connection only when it is created or its connection settings change, not on every toggle
       if (!existing || body.remoteUrl !== undefined || body.remoteToken !== undefined || body.a2aSkill !== undefined
         || body.remoteProtocol !== undefined || body.remoteProjectId !== undefined) {
@@ -218,32 +219,32 @@ export function mountConsole(app: Hono<HonoEnv>, chat: ChatApi, deps: AppDeps, h
     if (kind === "local" && body.projectId !== undefined) {
       if (body.projectId === null || body.projectId === "") out.projectId = null;
       else {
-        if (!isUuid(body.projectId)) throw new BadInput("projectId 格式錯誤");
+        if (!isUuid(body.projectId)) throw new BadInput(lmsg("common.projectidIsMalformed"));
         const [p] = await db.select({ id: projects.id }).from(projects).where(eq(projects.id, body.projectId)).limit(1);
-        if (!p) throw new BadInput("找不到專案");
+        if (!p) throw new BadInput(lmsg("common.projectNotFound"));
         out.projectId = p.id;
       }
     }
     if (kind === "local" && body.modelId !== undefined) {
       if (body.modelId === null || body.modelId === "") out.modelId = null;
       else {
-        if (!isUuid(body.modelId)) throw new BadInput("modelId 格式錯誤");
+        if (!isUuid(body.modelId)) throw new BadInput(lmsg("common.modelidIsMalformed"));
         const [m] = await db.select({ id: models.id }).from(models).where(eq(models.id, body.modelId)).limit(1);
-        if (!m) throw new BadInput("找不到指定的模型");
+        if (!m) throw new BadInput(lmsg("common.theSelectedModelWasntFound"));
         out.modelId = m.id;
       }
     }
     if (kind === "local" && body.permissionMode !== undefined) {
-      if (body.permissionMode !== null && body.permissionMode !== "" && !isPermissionMode(body.permissionMode)) throw new BadInput("未知的權限模式");
+      if (body.permissionMode !== null && body.permissionMode !== "" && !isPermissionMode(body.permissionMode)) throw new BadInput(lmsg("common.unknownPermissionMode"));
       out.permissionMode = body.permissionMode || null;
     }
     if (body.maxConcurrent !== undefined) {
       const n = Number(body.maxConcurrent);
-      if (!Number.isInteger(n) || n < 1 || n > 10) throw new BadInput("同時執行數必須是 1–10");
+      if (!Number.isInteger(n) || n < 1 || n > 10) throw new BadInput(lmsg("console.concurrencyMustBe110"));
       out.maxConcurrent = n;
     }
     if (body.tags !== undefined) {
-      if (!Array.isArray(body.tags)) throw new BadInput("tags 必須是陣列");
+      if (!Array.isArray(body.tags)) throw new BadInput(lmsg("console.tagsMustBeAnArray"));
       out.tags = [...new Set(body.tags.map((t: unknown) => String(t).trim()).filter(Boolean).map((t: string) => t.slice(0, 30)))].slice(0, 20) as string[];
     }
     if (body.enabled !== undefined) out.enabled = body.enabled === true;
@@ -272,7 +273,7 @@ export function mountConsole(app: Hono<HonoEnv>, chat: ChatApi, deps: AppDeps, h
 
   app.patch("/agents/:id", async (c) => {
     const a = await findAgent(c);
-    if (!a) return c.json({ error: "not_found", message: "找不到 Agent" }, 404);
+    if (!a) return c.json({ error: "not_found", message: tr(c, "console.agentNotFound") }, 404);
     const values = await parseAgent(c, await c.req.json().catch(() => ({})), a);
     const [row] = await c.get("database").db.update(agents).set(values).where(eq(agents.id, a.id)).returning();
     return c.json(agentDTO(row));
@@ -280,10 +281,10 @@ export function mountConsole(app: Hono<HonoEnv>, chat: ChatApi, deps: AppDeps, h
 
   app.delete("/agents/:id", async (c) => {
     const a = await findAgent(c);
-    if (!a) return c.json({ error: "not_found", message: "找不到 Agent" }, 404);
+    if (!a) return c.json({ error: "not_found", message: tr(c, "console.agentNotFound") }, 404);
     const db = c.get("database").db;
     const busy = await db.select({ id: agentTasks.id }).from(agentTasks).where(and(eq(agentTasks.agentId, a.id), inArray(agentTasks.status, ["running", "waiting_approval"]))).limit(1);
-    if (busy.length) throw new BadInput("這個 Agent 還有執行中的任務，請先取消");
+    if (busy.length) throw new BadInput(lmsg("console.thisAgentStillHasRunning"));
     await db.delete(agents).where(eq(agents.id, a.id)); // its tasks and group sessions cascade; its conversations stay
     const groups = await db.select().from(groupChats);
     for (const g of groups) if (g.memberIds.includes(a.id)) await db.update(groupChats).set({ memberIds: g.memberIds.filter((x) => x !== a.id) }).where(eq(groupChats.id, g.id));
@@ -309,18 +310,18 @@ export function mountConsole(app: Hono<HonoEnv>, chat: ChatApi, deps: AppDeps, h
   app.post("/agent-tasks", async (c) => {
     const body = await c.req.json().catch(() => ({}));
     const db = c.get("database").db;
-    if (!isUuid(body.agentId)) throw new BadInput("請選擇 Agent");
+    if (!isUuid(body.agentId)) throw new BadInput(lmsg("console.chooseAnAgent"));
     const [agent] = await db.select().from(agents).where(eq(agents.id, body.agentId)).limit(1);
-    if (!agent) throw new BadInput("找不到 Agent");
+    if (!agent) throw new BadInput(lmsg("console.agentNotFound"));
     const title = typeof body.title === "string" ? body.title.trim().slice(0, 200) : "";
     const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
-    if (!title) throw new BadInput("請輸入任務標題");
-    if (!prompt) throw new BadInput("請輸入任務內容");
-    if (prompt.length > 20_000) throw new BadInput("任務內容過長");
+    if (!title) throw new BadInput(lmsg("console.enterATaskTitle"));
+    if (!prompt) throw new BadInput(lmsg("console.enterTheTask"));
+    if (prompt.length > 20_000) throw new BadInput(lmsg("console.theTaskIsTooLong"));
     const dependsOn: string[] = Array.isArray(body.dependsOn) ? [...new Set(body.dependsOn.filter(isUuid) as string[])] : [];
     if (dependsOn.length) {
       const found = await db.select({ id: agentTasks.id }).from(agentTasks).where(inArray(agentTasks.id, dependsOn));
-      if (found.length !== dependsOn.length) throw new BadInput("找不到部分前置任務");
+      if (found.length !== dependsOn.length) throw new BadInput(lmsg("console.somePrerequisiteTasksWerentFound"));
     }
     const priority = Number.isInteger(body.priority) ? Math.max(-100, Math.min(100, body.priority)) : 0;
     const [row] = await db.insert(agentTasks).values({ title, prompt, agentId: agent.id, dependsOn, priority, origin: "user" }).returning();
@@ -339,15 +340,15 @@ export function mountConsole(app: Hono<HonoEnv>, chat: ChatApi, deps: AppDeps, h
 
   app.post("/agent-tasks/:id/cancel", async (c) => {
     const t = await findTask(c);
-    if (!t) return c.json({ error: "not_found", message: "找不到任務" }, 404);
+    if (!t) return c.json({ error: "not_found", message: tr(c, "console.taskNotFound") }, 404);
     const u = await orch.cancelTask(c, t.id);
     return c.json(taskDTO(u ?? t));
   });
 
   app.post("/agent-tasks/:id/retry", async (c) => {
     const t = await findTask(c);
-    if (!t) return c.json({ error: "not_found", message: "找不到任務" }, 404);
-    if (!AGENT_TASK_TERMINAL.includes(t.status as AgentTaskStatus) || t.status === "done") throw new BadInput("只能重試失敗或已取消的任務");
+    if (!t) return c.json({ error: "not_found", message: tr(c, "console.taskNotFound") }, 404);
+    if (!AGENT_TASK_TERMINAL.includes(t.status as AgentTaskStatus) || t.status === "done") throw new BadInput(lmsg("console.onlyFailedOrCancelledTasks"));
     const [row] = await c.get("database").db.insert(agentTasks).values({
       title: t.title, prompt: t.prompt, agentId: t.agentId, priority: t.priority, dependsOn: t.dependsOn, parentTaskId: t.parentTaskId, origin: "user",
     }).returning();
@@ -358,8 +359,8 @@ export function mountConsole(app: Hono<HonoEnv>, chat: ChatApi, deps: AppDeps, h
 
   app.delete("/agent-tasks/:id", async (c) => {
     const t = await findTask(c);
-    if (!t) return c.json({ error: "not_found", message: "找不到任務" }, 404);
-    if (!AGENT_TASK_TERMINAL.includes(t.status as AgentTaskStatus)) throw new BadInput("請先取消任務再刪除");
+    if (!t) return c.json({ error: "not_found", message: tr(c, "console.taskNotFound") }, 404);
+    if (!AGENT_TASK_TERMINAL.includes(t.status as AgentTaskStatus)) throw new BadInput(lmsg("console.cancelTheTaskBeforeDeleting"));
     await c.get("database").db.delete(agentTasks).where(eq(agentTasks.id, t.id));
     return c.json({ ok: true });
   });
@@ -370,24 +371,24 @@ export function mountConsole(app: Hono<HonoEnv>, chat: ChatApi, deps: AppDeps, h
     const out: Partial<typeof groupChats.$inferInsert> = {};
     if (body.title !== undefined || !existing) {
       const title = typeof body.title === "string" ? body.title.trim().slice(0, 100) : "";
-      if (!title) throw new BadInput("請輸入群組名稱");
+      if (!title) throw new BadInput(lmsg("console.enterAGroupName"));
       out.title = title;
     }
     if (body.memberIds !== undefined || !existing) {
       const ids: string[] = Array.isArray(body.memberIds) ? [...new Set(body.memberIds.filter(isUuid) as string[])] : [];
-      if (!ids.length) throw new BadInput("請至少選一位成員");
-      if (ids.length > 12) throw new BadInput("群組最多 12 位成員");
+      if (!ids.length) throw new BadInput(lmsg("console.chooseAtLeastOneMember"));
+      if (ids.length > 12) throw new BadInput(lmsg("console.groupsCanHaveAtMost"));
       const found = await c.get("database").db.select({ id: agents.id }).from(agents).where(inArray(agents.id, ids));
-      if (found.length !== ids.length) throw new BadInput("找不到部分成員");
+      if (found.length !== ids.length) throw new BadInput(lmsg("console.someMembersWerentFound"));
       out.memberIds = ids;
     }
     if (body.mode !== undefined) {
-      if (!GROUP_MODES.includes(body.mode)) throw new BadInput("未知的發言模式");
+      if (!GROUP_MODES.includes(body.mode)) throw new BadInput(lmsg("console.unknownSpeakingMode"));
       out.mode = body.mode;
     }
     if (body.maxTurns !== undefined) {
       const n = Number(body.maxTurns);
-      if (!Number.isInteger(n) || n < 1 || n > 20) throw new BadInput("每輪發言上限必須是 1–20");
+      if (!Number.isInteger(n) || n < 1 || n > 20) throw new BadInput(lmsg("console.thePerRoundTurnLimit"));
       out.maxTurns = n;
     }
     if (body.archived !== undefined) out.archived = body.archived === true;
@@ -428,14 +429,14 @@ export function mountConsole(app: Hono<HonoEnv>, chat: ChatApi, deps: AppDeps, h
 
   app.get("/groups/:id", async (c) => {
     const g = await findGroup(c);
-    if (!g) return c.json({ error: "not_found", message: "找不到群組" }, 404);
+    if (!g) return c.json({ error: "not_found", message: tr(c, "console.groupNotFound") }, 404);
     advanceSoon(c);
     return c.json(await groupState(c, g));
   });
 
   app.patch("/groups/:id", async (c) => {
     const g = await findGroup(c);
-    if (!g) return c.json({ error: "not_found", message: "找不到群組" }, 404);
+    if (!g) return c.json({ error: "not_found", message: tr(c, "console.groupNotFound") }, 404);
     const values = await parseGroup(c, await c.req.json().catch(() => ({})), g);
     const [row] = await c.get("database").db.update(groupChats).set(values).where(eq(groupChats.id, g.id)).returning();
     return c.json(groupDTO(row));
@@ -443,7 +444,7 @@ export function mountConsole(app: Hono<HonoEnv>, chat: ChatApi, deps: AppDeps, h
 
   app.delete("/groups/:id", async (c) => {
     const g = await findGroup(c);
-    if (!g) return c.json({ error: "not_found", message: "找不到群組" }, 404);
+    if (!g) return c.json({ error: "not_found", message: tr(c, "console.groupNotFound") }, 404);
     await orch.stopGroup(c, g.id);
     await c.get("database").db.delete(groupChats).where(eq(groupChats.id, g.id)); // messages, sessions, turns cascade; agents' threads stay
     return c.json({ ok: true });
@@ -451,12 +452,12 @@ export function mountConsole(app: Hono<HonoEnv>, chat: ChatApi, deps: AppDeps, h
 
   app.post("/groups/:id/messages", async (c) => {
     const g = await findGroup(c);
-    if (!g) return c.json({ error: "not_found", message: "找不到群組" }, 404);
+    if (!g) return c.json({ error: "not_found", message: tr(c, "console.groupNotFound") }, 404);
     const body = await c.req.json().catch(() => ({}));
     const text = typeof body.text === "string" ? body.text.trim() : "";
-    if (!text) throw new BadInput("訊息不可為空");
-    if (text.length > 20_000) throw new BadInput("訊息過長");
-    if (g.archived) throw new BadInput("群組已封存");
+    if (!text) throw new BadInput(lmsg("common.theMessageCantBeEmpty"));
+    if (text.length > 20_000) throw new BadInput(lmsg("common.theMessageIsTooLong"));
+    if (g.archived) throw new BadInput(lmsg("console.theGroupIsArchived"));
     await orch.postUserMessage(c, g.id, text);
     wakeDispatcher(c);
     lastAdvance = Date.now();
@@ -467,7 +468,7 @@ export function mountConsole(app: Hono<HonoEnv>, chat: ChatApi, deps: AppDeps, h
 
   app.post("/groups/:id/stop", async (c) => {
     const g = await findGroup(c);
-    if (!g) return c.json({ error: "not_found", message: "找不到群組" }, 404);
+    if (!g) return c.json({ error: "not_found", message: tr(c, "console.groupNotFound") }, 404);
     await orch.stopGroup(c, g.id);
     return c.json(await groupState(c, g));
   });

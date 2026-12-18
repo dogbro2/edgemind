@@ -20,6 +20,7 @@ import { BadInput } from "../lib/errors";
 import { McpAuthRequired } from "../mcp/client";
 import { exchangeCode, startAuthorization } from "../mcp/oauth";
 import { authStatus, loadAuth, mcpToolName, saveAuth, syncServer, uniquePrefix, type McpAuth, type McpServerRow, type McpToolRow } from "../mcp/service";
+import { errorText, lmsg, messageOf, requestLocale, tr } from "../i18n";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TRANSPORTS = ["streamable_http", "sse"];
@@ -47,45 +48,45 @@ async function toServerDTO(c: Ctx, r: McpServerRow): Promise<McpServerDTO> {
 }
 
 function checkUrl(v: unknown): string {
-  if (typeof v !== "string") throw new BadInput("請輸入 MCP 伺服器網址");
+  if (typeof v !== "string") throw new BadInput(lmsg("mcp.enterTheMcpServerUrl"));
   let u: URL;
   try {
     u = new URL(v.trim());
   } catch {
-    throw new BadInput("網址格式錯誤");
+    throw new BadInput(lmsg("common.malformedUrl"));
   }
-  if (u.protocol !== "https:" && u.protocol !== "http:") throw new BadInput("只支援 http(s) 遠端 MCP 伺服器（Serverless 無法執行 stdio）");
-  if (u.username || u.password) throw new BadInput("網址不可包含帳號密碼，請改用 Bearer 或自訂 Header");
+  if (u.protocol !== "https:" && u.protocol !== "http:") throw new BadInput(lmsg("mcp.onlyRemoteHttpSMcp"));
+  if (u.username || u.password) throw new BadInput(lmsg("mcp.theUrlCantContainCredentials"));
   return u.toString();
 }
 
 /** Validate input; returns the row patch and the auth patch (undefined = keep). */
 function parseInput(body: any, create: boolean): { row: Partial<typeof mcpServers.$inferInsert>; auth: (a: McpAuth) => McpAuth } {
-  if (!body || typeof body !== "object") throw new BadInput("請求格式錯誤");
+  if (!body || typeof body !== "object") throw new BadInput(lmsg("common.malformedRequest"));
   const row: Partial<typeof mcpServers.$inferInsert> = {};
   if (body.name !== undefined || create) {
-    if (typeof body.name !== "string" || !body.name.trim()) throw new BadInput("請輸入名稱");
+    if (typeof body.name !== "string" || !body.name.trim()) throw new BadInput(lmsg("common.enterAName"));
     row.name = body.name.trim().slice(0, 80);
   }
   if (body.url !== undefined || create) row.url = checkUrl(body.url);
   if (body.transport !== undefined) {
-    if (!TRANSPORTS.includes(body.transport)) throw new BadInput("transport 只能是 streamable_http 或 sse");
+    if (!TRANSPORTS.includes(body.transport)) throw new BadInput(lmsg("mcp.transportMustBeStreamableHttp"));
     row.transport = body.transport;
   }
   if (body.authType !== undefined) {
-    if (!AUTH_TYPES.includes(body.authType)) throw new BadInput("未知的授權方式");
+    if (!AUTH_TYPES.includes(body.authType)) throw new BadInput(lmsg("mcp.unknownAuthenticationType"));
     row.authType = body.authType;
   }
   if (body.enabled !== undefined) row.enabled = !!body.enabled;
   const input = body as McpServerInput;
   if (input.headers !== undefined) {
-    if (!input.headers || typeof input.headers !== "object" || Array.isArray(input.headers)) throw new BadInput("headers 必須是物件");
+    if (!input.headers || typeof input.headers !== "object" || Array.isArray(input.headers)) throw new BadInput(lmsg("mcp.headersMustBeAnObject"));
     for (const [k, v] of Object.entries(input.headers)) {
-      if (!/^[A-Za-z0-9-]{1,100}$/.test(k) || FORBIDDEN_HEADERS.test(k)) throw new BadInput(`不允許的 Header：${k}`);
-      if (typeof v !== "string" || v.length > 4000 || /[\r\n]/.test(v)) throw new BadInput(`Header ${k} 的值無效`);
+      if (!/^[A-Za-z0-9-]{1,100}$/.test(k) || FORBIDDEN_HEADERS.test(k)) throw new BadInput(lmsg("mcp.headerNotAllowed", { k }));
+      if (typeof v !== "string" || v.length > 4000 || /[\r\n]/.test(v)) throw new BadInput(lmsg("mcp.invalidValueForHeader", { k }));
     }
   }
-  if (input.bearer !== undefined && (typeof input.bearer !== "string" || input.bearer.length > 4000 || /[\r\n]/.test(input.bearer))) throw new BadInput("Bearer token 無效");
+  if (input.bearer !== undefined && (typeof input.bearer !== "string" || input.bearer.length > 4000 || /[\r\n]/.test(input.bearer))) throw new BadInput(lmsg("mcp.invalidBearerToken"));
   const auth = (a: McpAuth): McpAuth => {
     const out: McpAuth = { ...a };
     if (input.bearer !== undefined) out.bearer = input.bearer.trim() || undefined;
@@ -115,7 +116,7 @@ export function mountMcp(app: Hono<HonoEnv>, deps: AppDeps) {
   const fetchFn = (): typeof fetch => deps.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
   const load = async (c: Ctx): Promise<McpServerRow | undefined> => {
     const id = c.req.param("id") ?? "";
-    if (!UUID.test(id)) throw new BadInput("無效的 id");
+    if (!UUID.test(id)) throw new BadInput(lmsg("mcp.invalidId"));
     const [r] = await c.get("database").db.select().from(mcpServers).where(eq(mcpServers.id, id)).limit(1);
     return r;
   };
@@ -130,7 +131,7 @@ export function mountMcp(app: Hono<HonoEnv>, deps: AppDeps) {
     } catch (e) {
       const [fresh] = await c.get("database").db.select().from(mcpServers).where(eq(mcpServers.id, r.id));
       const needsAuth = e instanceof McpAuthRequired || (fresh.authType === "oauth" && authStatus(fresh, await loadAuth(fresh, c.get("encKey"))) === "needs_auth");
-      return { server: await toServerDTO(c, fresh), tools: await toolsOf(c, fresh), needsAuth, error: (e as Error).message };
+      return { server: await toServerDTO(c, fresh), tools: await toolsOf(c, fresh), needsAuth, error: errorText(requestLocale(c), e) };
     }
   }
 
@@ -196,16 +197,16 @@ export function mountMcp(app: Hono<HonoEnv>, deps: AppDeps) {
 
   app.patch("/mcp/tools/:id", async (c) => {
     const id = c.req.param("id");
-    if (!UUID.test(id)) throw new BadInput("無效的 id");
+    if (!UUID.test(id)) throw new BadInput(lmsg("mcp.invalidId"));
     const body = await c.req.json().catch(() => null);
     const patch: Partial<typeof mcpTools.$inferInsert> = {};
     if (body?.enabled !== undefined) patch.enabled = !!body.enabled;
     if (body?.riskLevel !== undefined) {
-      if (!(RISK_LEVELS as readonly string[]).includes(body.riskLevel)) throw new BadInput("未知的風險等級");
+      if (!(RISK_LEVELS as readonly string[]).includes(body.riskLevel)) throw new BadInput(lmsg("mcp.unknownRiskLevel"));
       patch.riskLevel = body.riskLevel;
       patch.riskCustomized = true;
     }
-    if (!Object.keys(patch).length) throw new BadInput("沒有要更新的欄位");
+    if (!Object.keys(patch).length) throw new BadInput(lmsg("common.nothingToUpdate"));
     const db = c.get("database").db;
     const [t] = await db.update(mcpTools).set(patch).where(eq(mcpTools.id, id)).returning();
     if (!t) return c.json({ error: "not_found" }, 404);
@@ -216,7 +217,7 @@ export function mountMcp(app: Hono<HonoEnv>, deps: AppDeps) {
   app.post("/mcp/servers/:id/oauth/start", async (c) => {
     const r = await load(c);
     if (!r) return c.json({ error: "not_found" }, 404);
-    if (r.authType !== "oauth") throw new BadInput("這個伺服器的授權方式不是 OAuth");
+    if (r.authType !== "oauth") throw new BadInput(lmsg("mcp.thisServerDoesntUseOauth"));
     const auth = await loadAuth(r, c.get("encKey"));
     const redirectUri = `${new URL(c.req.url).origin}/api/mcp/oauth/callback`;
     // Probe the server for its WWW-Authenticate hint (resource_metadata); ignore failures.
@@ -233,7 +234,7 @@ export function mountMcp(app: Hono<HonoEnv>, deps: AppDeps) {
       /* discovery falls back to well-known URLs */
     }
     const { state, authorizeUrl } = await startAuthorization(fetchFn(), auth.oauth ?? {}, r.url, redirectUri, www).catch((e) => {
-      throw new BadInput((e as Error).message);
+      throw new BadInput(messageOf(e));
     });
     await saveAuth(c.get("database"), r.id, { ...auth, oauth: state }, c.get("encKey"));
     await c.get("database").db.update(mcpServers).set({ oauthState: state.pending!.state }).where(eq(mcpServers.id, r.id));
@@ -255,13 +256,13 @@ export function mountMcp(app: Hono<HonoEnv>, deps: AppDeps) {
     const back = (status: "ok" | "error", msg?: string) =>
       c.redirect(`/settings?tab=mcp&oauth=${status}${msg ? `&message=${encodeURIComponent(msg.slice(0, 200))}` : ""}`, 302);
     const state = c.req.query("state") ?? "";
-    if (!/^[A-Za-z0-9_-]{16,128}$/.test(state)) return back("error", "授權回呼缺少 state");
+    if (!/^[A-Za-z0-9_-]{16,128}$/.test(state)) return back("error", tr(c, "mcp.theAuthorizationCallbackIsMissing"));
     const database = c.get("database");
     const [r] = await database.db.select().from(mcpServers).where(and(eq(mcpServers.oauthState, state))).limit(1);
-    if (!r) return back("error", "授權已失效或已使用，請重新授權");
+    if (!r) return back("error", tr(c, "mcp.theAuthorizationExpiredOrWas"));
     await database.db.update(mcpServers).set({ oauthState: null }).where(eq(mcpServers.id, r.id)); // single use
     const auth = await loadAuth(r, c.get("encKey"));
-    if (!auth.oauth?.pending || auth.oauth.pending.state !== state) return back("error", "授權狀態不符，請重新授權");
+    if (!auth.oauth?.pending || auth.oauth.pending.state !== state) return back("error", tr(c, "mcp.authorizationStateMismatchAuthorizeAgain"));
     const err = c.req.query("error");
     if (err) {
       auth.oauth = { ...auth.oauth, pending: undefined };
@@ -269,11 +270,11 @@ export function mountMcp(app: Hono<HonoEnv>, deps: AppDeps) {
       return back("error", `${err}${c.req.query("error_description") ? `：${c.req.query("error_description")}` : ""}`);
     }
     const code = c.req.query("code");
-    if (!code) return back("error", "授權回呼缺少 code");
+    if (!code) return back("error", tr(c, "mcp.theAuthorizationCallbackIsMissing2"));
     try {
       auth.oauth = await exchangeCode(fetchFn(), auth.oauth, code);
     } catch (e) {
-      return back("error", (e as Error).message);
+      return back("error", errorText(requestLocale(c), e));
     }
     await saveAuth(database, r.id, auth, c.get("encKey"));
     await database.db.update(mcpServers).set({ sessionId: null, protocolVersion: null, lastError: null }).where(eq(mcpServers.id, r.id));

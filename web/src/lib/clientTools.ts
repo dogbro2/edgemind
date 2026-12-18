@@ -130,7 +130,7 @@ function runInWorker(id: string, code: string, files: { path: string; data: Arra
     }, { once: true });
     w.addEventListener("message", onMsg);
     w.addEventListener("error", onErr);
-    const msg: WorkerIn = { type: "run", id, code, files };
+    const msg: WorkerIn = { type: "run", id, code, files, text: { chartSaveFailed: t("clientTools.chartSaveFailed", { error: "{error}" }), pyodideFailed: t("clientTools.pyodideFailed", { error: "{error}" }) } };
     w.postMessage(msg, files.map((f) => f.data));
   });
 }

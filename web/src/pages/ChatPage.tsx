@@ -18,7 +18,7 @@ import { download, postChat, streamRun, StreamIdleError } from "@/lib/stream";
 import { latestLeaf, pathTo, toTurns } from "@/lib/tree";
 import { modelLabel, useWorkspace } from "@/lib/workspace";
 import { makeAttach } from "@/lib/attach";
-import { getLocale, t, translateText } from "@/i18n";
+import { getLocale, localeHeaders, t, translateText } from "@/i18n";
 
 interface ConvMeta {
   id: string;
@@ -689,7 +689,7 @@ export function ChatPage() {
 
   async function exportAs(format: "md" | "json") {
     if (!convId) return;
-    const res = await fetch(`/api/conversations/${convId}/export?format=${format}`, { credentials: "same-origin" });
+    const res = await fetch(`/api/conversations/${convId}/export?format=${format}`, { credentials: "same-origin", headers: localeHeaders() });
     if (!res.ok) return toast.error(t("chat.exportFailed"));
     download(`${(meta?.title ?? t("chat.conversation")).replace(/[\\/:*?"<>|]/g, "_")}.${format}`, await res.blob());
   }
