@@ -1,4 +1,5 @@
 import { CSRF_COOKIE, CSRF_HEADER } from "@edgemind/shared";
+import { t, translateText } from "@/i18n";
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public body?: unknown) {
@@ -34,7 +35,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   }
   if (!res.ok) {
     if (res.status === 401 && path !== "/auth/login") window.dispatchEvent(new Event("em:unauthorized"));
-    throw new ApiError(res.status, data?.error ?? "http_error", data?.message ?? `請求失敗（HTTP ${res.status}）`, data);
+    throw new ApiError(res.status, data?.error ?? "http_error", translateText(data?.message) ?? t("api.requestFailedHttp", { status: res.status }), data);
   }
   return data as T;
 }
@@ -52,6 +53,6 @@ export async function apiUpload<T>(path: string, body: Blob, contentType: string
   if (token) headers[CSRF_HEADER] = decodeURIComponent(token);
   const res = await fetch(`/api${path}`, { method: "POST", headers, credentials: "same-origin", body });
   const data: any = await res.json().catch(() => undefined);
-  if (!res.ok) throw new ApiError(res.status, data?.error ?? "http_error", data?.message ?? `請求失敗（HTTP ${res.status}）`, data);
+  if (!res.ok) throw new ApiError(res.status, data?.error ?? "http_error", translateText(data?.message) ?? t("api.requestFailedHttp", { status: res.status }), data);
   return data as T;
 }

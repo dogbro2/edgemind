@@ -101,6 +101,7 @@ EdgeMind 是一個**單人自用、自架、Serverless** 的 AI Agent 工作台�
 - **密鑰保險庫**：加密保存 API Key 並綁定允許網域，只在 `http_request` 送出時於伺服器端代入，模型看不到真值。
 - **備份與還原**：一鍵下載完整備份（設定、對話與分支、檔案與版本、知識庫、記憶、Skills、MCP、排程、密鑰；可附 Markdown 對話），金鑰以備份密碼加密，可還原到 `ENCRYPTION_KEY` 不同的部署；分頁進行，不受 Serverless 大小與時間限制。見 [docs/backup.md](docs/backup.md)。
 - **PWA**：可安裝到桌面或手機主畫面，離線時顯示應用程式外殼。
+- **介面語言**：預設正體中文，可在 設定 → 外觀 → 語言 切換為 English（存在瀏覽器，不影響其他裝置）。新增語言只要加一個字典檔，見 [docs/i18n.md](docs/i18n.md)。
 
 ## 架構概覽
 
@@ -244,5 +245,6 @@ docs/                部署與設定文件
 | [docs/backup.md](docs/backup.md) | 備份與還原：內容、金鑰加密、合併／取代、檔案格式、Serverless 限制 |
 | [docs/console.md](docs/console.md) | 主控臺：Agent、任務分發與互相派工、群組對話、批准收件匣、運作方式與 API |
 | [docs/verification-checklist.md](docs/verification-checklist.md) | 部署後要逐項確認的檢查清單 |
+| [docs/i18n.md](docs/i18n.md) | 介面語言：切換方式、字典與 `t()`、API 訊息的翻譯、如何新增一種語言 |
 
 本專案採用 [MIT 授權條款](LICENSE)。

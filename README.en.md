@@ -2,7 +2,7 @@
 
 English ｜ [正體中文](README.md)
 
-A single-user, self-hosted, serverless AI agent workspace: chat, projects, files, knowledge base (RAG), memory, Skills, MCP, web search, code execution, scheduled tasks and a usage dashboard — with every model and search provider configurable in the web UI. The UI is in 正體中文 (zh-Hant-TW).
+A single-user, self-hosted, serverless AI agent workspace: chat, projects, files, knowledge base (RAG), memory, Skills, MCP, web search, code execution, scheduled tasks and a usage dashboard — with every model and search provider configurable in the web UI. The UI defaults to 正體中文 (zh-Hant-TW) and is also available in English (設定 → 外觀 → 語言 / Settings → Appearance → Language).
 
 The full documentation is written in 正體中文; this page is a short English summary.
 
@@ -16,6 +16,7 @@ The full documentation is written in 正體中文; this page is a short English 
 - Own native-fetch MCP client (Streamable HTTP + legacy SSE, OAuth 2.1).
 - API keys, secrets and MCP credentials encrypted with AES-256-GCM.
 - **Multi-agent console (主控臺)**: manage several agents (each bound to a project, inheriting its instructions, model, tools, knowledge base and memory) from one page — status cards, task dispatch with dependencies and priorities, agent-to-agent delegation (`agent_delegate`, results reported back to the delegating conversation), group chats (@mention, round-robin or moderator modes with a per-message turn cap), a unified approvals inbox, and remote agents over the open A2A (Agent2Agent) protocol, 1.0 and 0.3 — any A2A agent, other EdgeMind deployments included (the older EdgeMind Agent API, `/api/agent-api/v1`, is still supported alongside it; A2A is recommended). Each deployment can also serve A2A itself (設定 → A2A; Agent Card at `/.well-known/agent-card.json`). See [docs/console.md](docs/console.md) and [docs/a2a.md](docs/a2a.md) (正體中文).
+- **Interface language**: 正體中文 (default) or English, chosen per browser under Settings → Appearance → Language. Strings live in `web/src/i18n/locales/*`; API messages and shared labels are translated on the client, so the server and database are unchanged. Adding a language is one dictionary file plus one line in `LOCALES` — see [docs/i18n.md](docs/i18n.md) (正體中文, with an English summary).
 - Full backup / restore from 設定 → 備份與還原: one zip with settings, conversations (all branches), files and versions, knowledge bases, memory, skills, MCP, schedules and secrets (re-encrypted with a backup passphrase, so it restores onto a deployment with a different `ENCRYPTION_KEY`), optional Markdown of every conversation; merge or replace on restore. Paged and assembled in the browser, so it works within serverless limits. See [docs/backup.md](docs/backup.md) (正體中文).
 
 ## Environment variables

@@ -2,6 +2,8 @@
 
 ## 未發布
 
+- **介面語言（i18n）：正體中文（預設）＋ English**：設定 → 外觀新增「語言」，選擇存在瀏覽器的 `localStorage`（`em-locale`），切換後重新載入頁面；沒有選過的瀏覽器一律是正體中文（不依 `navigator.language` 自動切換），既有部署外觀不變。前端新增極小的自寫 i18n（`web/src/i18n`：`t()`、`{name}` 參數、ICU 子集複數、缺字退回 zh-TW、英文字典延遲載入、`<html lang>` 與日期格式跟著語言），把 `web/src` 約 900 個介面字串移到 `locales/zh-TW.ts` 與 `locales/en.ts`（英文字典以型別強制與 zh-TW 的 key 一致）。API 回傳的正體中文訊息與 `@edgemind/shared` 的標籤在前端依原文翻譯（`locales/en.server.ts`，查不到時照原文顯示）；伺服器、資料庫結構與 migration 都沒有改動，寫入資料庫的預設標題與送給模型的提示維持正體中文。新增 `npm run check:i18n`（列出 `web/src` 殘留的中文，`--server` 另列沒有英文對照的 API 訊息）、web 的單元測試（`npm test` 會一併執行）與 docs/i18n.md（如何新增語言）。
+
 - **主控臺第二階段：遠端 Agent（A2A）**：遠端 Agent 改用開放標準 A2A（Agent2Agent）協定，任何支援 A2A 1.0 或 0.3 的 agent 都能接入，不限 EdgeMind。
   - **A2A 伺服器**（設定 → A2A，預設關閉）：公開 `/.well-known/agent-card.json`；JSON-RPC `POST /api/a2a`（1.0：`SendMessage`、`GetTask`、`ListTasks`、`CancelTask`；0.3：`message/send`、`tasks/get`、`tasks/cancel`）與 HTTP+JSON `/api/a2a/rest`（1.0）。task 對應一次執行、contextId 對應對話、每個專案是一個 skill；工具批准與 ask_user 以 `TASK_STATE_INPUT_REQUIRED` 交給用戶端，用同一個 task 的訊息回覆（文字或 approvals 擴充的結構化資料）。`Authorization: Bearer em_…`，token 只存 SHA-256、可撤銷，只看得到 A2A 開啟的對話。串流、推送通知、擴充卡片依規格回錯誤。Netlify、Cloudflare Pages、Vercel、Node 都已轉送 well-known 路徑。見 docs/a2a.md。
   - **A2A 用戶端**：主控臺的遠端 Agent 讀 Agent Card，依卡片順序選第一個支援的介面（JSON-RPC／HTTP+JSON × 1.0／0.3），依 `securitySchemes` 用 Bearer、API Key 或 OAuth access token；儲存前以無副作用的 `GetTask` 驗證。任務以 `SendMessage`（立即回傳）＋ `GetTask` 輪詢，群組成員沿用同一個 contextId，input-required 進批准收件匣（EdgeMind 對方顯示成工具批准，其他 agent 顯示成提問）。新增 `POST /api/console/a2a/discover`。
