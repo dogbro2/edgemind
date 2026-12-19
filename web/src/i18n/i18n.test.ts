@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_LOCALE, format, getLocale, hasSavedLocale, loadLocale, localeHeaders, savedLocale, setLocale, t, translateText, type MessageKey } from "./index";
+import { DEFAULT_LOCALE, SOURCE_LOCALE, format, getLocale, hasSavedLocale, loadLocale, localeHeaders, savedLocale, setLocale, t, translateText, type MessageKey } from "./index";
 import zhTW from "./locales/zh-TW";
 import en, { textTranslations } from "./locales/en";
 
@@ -12,9 +12,12 @@ const placeholders = (s: string) =>
   [...new Set([...s.matchAll(/\{([\w$]+)(?=[},])/g)].map((m) => m[1]))].sort();
 
 describe("i18n runtime", () => {
-  it("defaults to zh-TW with the exact current wording", () => {
-    expect(DEFAULT_LOCALE).toBe("zh-TW");
-    expect(getLocale()).toBe("zh-TW");
+  it("defaults to English; zh-TW keeps the exact current wording", async () => {
+    expect(DEFAULT_LOCALE).toBe("en");
+    expect(SOURCE_LOCALE).toBe("zh-TW");
+    expect(getLocale()).toBe("en"); // nothing saved in this environment
+    expect(t("common.cancel")).toBe("Cancel");
+    await loadLocale("zh-TW");
     expect(t("common.cancel")).toBe("取消");
     expect(t("files.restoredTheContentOfV", { version: 3 })).toBe("已還原為 v3 的內容");
   });
@@ -43,14 +46,14 @@ describe("i18n runtime", () => {
     expect(format("{x}", { x: null }, "en")).toBe("");
   });
 
-  it("only uses a saved, known locale; otherwise zh-TW", () => {
+  it("only uses a saved, known locale; otherwise English", () => {
     const store = new Map<string, string>();
     vi.stubGlobal("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) });
-    expect(savedLocale()).toBe("zh-TW");
-    store.set("em-locale", "fr");
-    expect(savedLocale()).toBe("zh-TW");
-    store.set("em-locale", "en");
     expect(savedLocale()).toBe("en");
+    store.set("em-locale", "fr");
+    expect(savedLocale()).toBe("en");
+    store.set("em-locale", "zh-TW");
+    expect(savedLocale()).toBe("zh-TW");
   });
 
   it("setLocale persists the choice and reloads", () => {
@@ -58,9 +61,9 @@ describe("i18n runtime", () => {
     const reload = vi.fn();
     vi.stubGlobal("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) });
     vi.stubGlobal("window", { location: { reload } });
-    setLocale("en");
-    expect(store.get("em-locale")).toBe("en");
     setLocale("zh-TW");
+    expect(store.get("em-locale")).toBe("zh-TW");
+    setLocale("en");
     expect(store.has("em-locale")).toBe(false);
     expect(reload).toHaveBeenCalledTimes(2);
   });

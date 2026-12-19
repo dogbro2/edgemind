@@ -9,7 +9,7 @@ EdgeMind 是一個**單人自用、自架、Serverless** 的 AI Agent 工作台�
 - **也可部署到 Vercel**（Build Output API＋Fluid compute，不使用 Vercel AI SDK／AI Gateway），見 [docs/deploy-vercel.zh-TW.md](docs/deploy-vercel.zh-TW.md)
 - **或以常駐 Node 伺服器執行**（orkestr.eu、pxxl.app、Docker、任何 VPS），見 [docs/deploy-node.md](docs/deploy-node.md)
 - **資料：Neon Postgres（含 pgvector）＋ 任何 S3 相容物件儲存**（Neon Object Storage、Cloudflare R2、Backblaze B2、MinIO、AWS S3…）
-- **介面：正體中文（預設）或 English**，淺色／深色／跟隨系統，可安裝為 PWA
+- **介面：English（預設）或正體中文**，淺色／深色／跟隨系統，可安裝為 PWA
 
 ## 目錄
 
@@ -102,7 +102,7 @@ EdgeMind 是一個**單人自用、自架、Serverless** 的 AI Agent 工作台�
 - **密鑰保險庫**：加密保存 API Key 並綁定允許網域，只在 `http_request` 送出時於伺服器端代入，模型看不到真值。
 - **備份與還原**：一鍵下載完整備份（設定、對話與分支、檔案與版本、知識庫、記憶、Skills、MCP、排程、密鑰；可附 Markdown 對話），金鑰以備份密碼加密，可還原到 `ENCRYPTION_KEY` 不同的部署；分頁進行，不受 Serverless 大小與時間限制。見 [docs/backup.md](docs/backup.md)。
 - **PWA**：可安裝到桌面或手機主畫面，離線時顯示應用程式外殼。
-- **介面語言**：預設正體中文，可在 設定 → 外觀 → 語言 切換為 English（存在瀏覽器，同時存成部署設定，供伺服器產生的文字使用）。新增語言前後端各加一個字典檔，見 [docs/i18n.md](docs/i18n.md)。
+- **介面語言**：預設 English，可在 設定 → 外觀 → 語言 切換為正體中文（存在瀏覽器，同時存成部署設定，供伺服器產生的文字使用）。新增語言前後端各加一個字典檔，見 [docs/i18n.md](docs/i18n.md)。
 
 ## 架構概覽
 
@@ -145,7 +145,7 @@ EdgeMind 是一個**單人自用、自架、Serverless** 的 AI Agent 工作台�
 | 排程 | 自寫 cron／時區解析器 | 無相依、支援 DST；搭配平台原生排程觸發 |
 | 認證 | 單一管理密碼（PBKDF2）＋ JWT HttpOnly Cookie | 單人自用，不做註冊與多人 |
 | 加密 | AES-256-GCM（WebCrypto），主金鑰為 `ENCRYPTION_KEY` | API Key、密鑰、MCP 憑證不落明文 |
-| i18n | 自寫的極小 `t()`（前端）與訊息目錄（伺服器） | 沒有執行期相依；zh-TW 輸出與改版前逐字相同 |
+| i18n | 自寫的極小 `t()`（前端）與訊息目錄（伺服器） | 沒有執行期相依；選擇正體中文時輸出與改版前逐字相同 |
 | 測試 | Vitest + 真實 Postgres 17 + pgvector | 所有供應商 HTTP 以模擬伺服器測試 |
 
 ## 介面導覽

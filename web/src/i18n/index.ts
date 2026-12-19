@@ -1,7 +1,8 @@
 /**
  * Minimal in-house i18n: flat message dictionaries, `{name}` interpolation and a small ICU-style plural
- * (`{count, plural, one {# file} other {# files}}`). zh-TW is the default and the fallback for every missing key,
- * so a deployment that never picks a language looks exactly as before. Other dictionaries are lazy-loaded.
+ * (`{count, plural, one {# file} other {# files}}`). English is the default (DEFAULT_LOCALE) when the browser and the
+ * deployment never picked a language. zh-TW is the source dictionary (it defines the key set, ships in the main bundle
+ * and is the fallback for a missing key or a dictionary that fails to load); other dictionaries are lazy-loaded.
  *
  * The locale is resolved once at startup (top-level await below, before any component module evaluates), so plain
  * `t()` calls — including module-level label tables — always see the active language. Switching language saves the
@@ -14,11 +15,14 @@ export type Messages = Record<MessageKey, string>;
 export type Params = Record<string, string | number | boolean | null | undefined>;
 
 export const LOCALES = [
-  { id: "zh-TW", label: "正體中文", htmlLang: "zh-Hant-TW" },
   { id: "en", label: "English", htmlLang: "en" },
+  { id: "zh-TW", label: "正體中文", htmlLang: "zh-Hant-TW" },
 ] as const;
 export type Locale = (typeof LOCALES)[number]["id"];
-export const DEFAULT_LOCALE: Locale = "zh-TW";
+/** Language shown when neither this browser nor the deployment picked one. */
+export const DEFAULT_LOCALE: Locale = "en";
+/** The dictionary bundled with the app and used as the fallback (see the header comment). */
+export const SOURCE_LOCALE: Locale = "zh-TW";
 export const LOCALE_STORAGE_KEY = "em-locale";
 
 /** Extra dictionaries, loaded on demand, with their translations of zh-TW text produced outside web/src (see translateText). */
@@ -27,7 +31,7 @@ const loaders: Record<Exclude<Locale, "zh-TW">, () => Promise<LocaleModule>> = {
   en: () => import("./locales/en"),
 };
 
-let current: Locale = DEFAULT_LOCALE;
+let current: Locale = SOURCE_LOCALE;
 let dict: Partial<Messages> = zhTW;
 let textExact: Record<string, string> = {};
 let textPatterns: { re: RegExp; names: string[]; out: string }[] = [];
@@ -40,7 +44,7 @@ export function getLocale(): Locale {
   return current;
 }
 
-/** Saved preference, or zh-TW. (No navigator.language auto-detect on purpose: existing deployments stay zh-TW.) */
+/** Saved preference, or DEFAULT_LOCALE (en). (No navigator.language auto-detect on purpose.) */
 export function savedLocale(): Locale {
   try {
     const v = typeof localStorage !== "undefined" ? localStorage.getItem(LOCALE_STORAGE_KEY) : null;
@@ -64,7 +68,7 @@ export const LOCALE_HEADER = "X-EdgeMind-Locale";
 
 /**
  * `{ "X-EdgeMind-Locale": … }` once the user picked a language in this browser; nothing otherwise, so the server
- * falls back to the deployment setting (absent ⇒ zh-TW) exactly as it would for any other client.
+ * falls back to the deployment setting (absent ⇒ en) exactly as it would for any other client.
  */
 export function localeHeaders(): Record<string, string> {
   return hasSavedLocale() ? { [LOCALE_HEADER]: savedLocale() } : {};
@@ -72,8 +76,8 @@ export function localeHeaders(): Record<string, string> {
 
 /** Activates a locale (loads its dictionary if needed). Falls back to zh-TW if the dictionary can't be loaded. */
 export async function loadLocale(locale: Locale): Promise<void> {
-  if (locale === DEFAULT_LOCALE) {
-    current = DEFAULT_LOCALE;
+  if (locale === SOURCE_LOCALE) {
+    current = SOURCE_LOCALE;
     dict = zhTW;
     setTextTranslations({});
   } else {
@@ -83,8 +87,8 @@ export async function loadLocale(locale: Locale): Promise<void> {
       dict = m.default;
       setTextTranslations(m.textTranslations ?? {});
     } catch (e) {
-      console.error(`[i18n] failed to load ${locale}, falling back to ${DEFAULT_LOCALE}`, e);
-      current = DEFAULT_LOCALE;
+      console.error(`[i18n] failed to load ${locale}, falling back to ${SOURCE_LOCALE}`, e);
+      current = SOURCE_LOCALE;
       dict = zhTW;
       setTextTranslations({});
     }
@@ -209,7 +213,7 @@ function setTextTranslations(table: Record<string, string>) {
 export function translateText(text: string): string;
 export function translateText(text: string | null | undefined): string | null | undefined;
 export function translateText(text: string | null | undefined): string | null | undefined {
-  if (current === DEFAULT_LOCALE || !text) return text;
+  if (current === SOURCE_LOCALE || !text) return text;
   const exact = textExact[text];
   if (exact !== undefined) return exact;
   for (const p of textPatterns) {

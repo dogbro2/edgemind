@@ -11,7 +11,7 @@ import { openaiResponsesAdapter } from "./openai-responses";
 import { prepareRequest } from "./prepare";
 import { parseSse } from "./sse";
 import type { Adapter, LlmConfig } from "./types";
-import { DEFAULT_LOCALE, localizeKnown, tz, type Locale, type PromptId } from "../i18n";
+import { SOURCE_LOCALE, localizeKnown, tz, type Locale, type PromptId } from "../i18n";
 import promptsZhTW from "../i18n/prompts.zh-TW";
 
 export function adapterFor(cfg: LlmConfig): Adapter {
@@ -40,7 +40,7 @@ const LLM_ERROR_IDS = (Object.keys(promptsZhTW) as PromptId[]).filter(
 
 /** An LLM-layer error text in `locale` (provider / network messages that aren't ours pass through unchanged). */
 export const localizeLlmError = (locale: Locale | undefined, message: string): string =>
-  locale && locale !== DEFAULT_LOCALE ? localizeKnown(locale, message, LLM_ERROR_IDS) : message;
+  locale && locale !== SOURCE_LOCALE ? localizeKnown(locale, message, LLM_ERROR_IDS) : message;
 
 /**
  * `opts.locale`: language of the text this layer adds for the model (prepare.ts) and of its own error messages;
@@ -48,7 +48,7 @@ export const localizeLlmError = (locale: Locale | undefined, message: string): s
  */
 export async function* streamChat(cfg: LlmConfig, req: ChatRequest, opts: { signal?: AbortSignal; locale?: Locale } = {}): AsyncGenerator<StreamEvent> {
   for await (const ev of streamChatRaw(cfg, req, opts)) {
-    if (ev.type === "error" && opts.locale && opts.locale !== DEFAULT_LOCALE) ev.error.message = localizeLlmError(opts.locale, ev.error.message);
+    if (ev.type === "error" && opts.locale && opts.locale !== SOURCE_LOCALE) ev.error.message = localizeLlmError(opts.locale, ev.error.message);
     yield ev;
   }
 }

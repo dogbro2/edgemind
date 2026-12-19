@@ -32,8 +32,21 @@ export type PromptCatalog = Record<PromptId, string>;
 
 export const LOCALES = ["zh-TW", "en"] as const;
 export type Locale = (typeof LOCALES)[number];
-export const DEFAULT_LOCALE: Locale = "zh-TW";
-/** `settings` key holding the deployment's chosen UI language (absent ⇒ zh-TW). No migration: it's just a new row. */
+/** Language used when nothing was chosen: no `X-EdgeMind-Locale` header and no `ui_locale` deployment setting. */
+export let DEFAULT_LOCALE: Locale = "en";
+/**
+ * Test hook: the older server suites assert the zh-TW texts without sending a language, so their setup file
+ * (test/setup-locale.ts) switches the fallback to zh-TW; test/default-locale.test.ts checks the real default (en).
+ */
+export function setDefaultLocaleForTests(locale: Locale): void {
+  DEFAULT_LOCALE = locale;
+}
+/**
+ * Language the catalogs are keyed on and that module-level constants (`pz`), thrown errors' `.message` and the
+ * LLM clients' messages are written in. Internal only: it never decides what a user sees (that is DEFAULT_LOCALE).
+ */
+export const SOURCE_LOCALE: Locale = "zh-TW";
+/** `settings` key holding the deployment's chosen UI language (absent ⇒ DEFAULT_LOCALE, en). No migration: it's just a new row. */
 export const LOCALE_SETTING = "ui_locale";
 /** Request header the web UI sends once the user has picked a language in this browser. */
 export const LOCALE_HEADER = "x-edgemind-locale";
@@ -59,7 +72,7 @@ export class Msg {
     readonly params?: MsgParams,
   ) {}
   toString(): string {
-    return t(DEFAULT_LOCALE, this.id, this.params);
+    return t(SOURCE_LOCALE, this.id, this.params);
   }
   toJSON(): string {
     return this.toString();
@@ -107,7 +120,7 @@ export function t(locale: Locale | null | undefined, id: MsgId, params?: MsgPara
 }
 
 /** zh-TW rendering (the default text). For places that have no locale (yet) but should come from the catalog. */
-export const tz = (id: MsgId, params?: MsgParams) => t(DEFAULT_LOCALE, id, params);
+export const tz = (id: MsgId, params?: MsgParams) => t(SOURCE_LOCALE, id, params);
 
 // ---- model-facing text ----
 
@@ -122,7 +135,7 @@ const statics = new Map<string, { id: MsgId; params?: MsgParams }>();
  * the same text can be rendered in another language where it is used (`localizeStatic`, `localizeToolDefs`).
  */
 export function pz(id: MsgId, params?: MsgParams): string {
-  const s = t(DEFAULT_LOCALE, id, params);
+  const s = t(SOURCE_LOCALE, id, params);
   if (!statics.has(s)) statics.set(s, { id, params });
   return s;
 }
@@ -137,14 +150,14 @@ export const SKILL_LOCALE: Locale = "en";
 
 /** `s` in `locale` when it is a recorded prompt constant (see `pz`); any other text (user / MCP data) is returned as is. */
 export function localizeStatic(locale: Locale, s: string): string {
-  if (locale === DEFAULT_LOCALE) return s;
+  if (locale === SOURCE_LOCALE) return s;
   const hit = statics.get(s);
   return hit ? t(locale, hit.id, hit.params) : s;
 }
 
 /** A JSON schema with every `description` that is a recorded prompt constant rendered in `locale` (keys untouched). */
 export function localizeSchema<T>(locale: Locale, schema: T): T {
-  if (locale === DEFAULT_LOCALE || !schema || typeof schema !== "object") return schema;
+  if (locale === SOURCE_LOCALE || !schema || typeof schema !== "object") return schema;
   if (Array.isArray(schema)) return schema.map((x) => localizeSchema(locale, x)) as T;
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(schema as Record<string, unknown>)) {
@@ -158,7 +171,7 @@ export function localizeSchema<T>(locale: Locale, schema: T): T {
  * and re-rendered in `locale` with the captured parts. Unmatched text (provider messages…) is returned unchanged.
  */
 export function localizeKnown(locale: Locale, text: string, ids: readonly MsgId[]): string {
-  if (locale === DEFAULT_LOCALE || !text) return text;
+  if (locale === SOURCE_LOCALE || !text) return text;
   for (const id of ids) {
     const zh = zhAll[id];
     if (!zh) continue;
@@ -207,7 +220,7 @@ export function messageOf(e: unknown): string | Msg {
 const CACHE_MS = 30_000;
 const cache = new WeakMap<object, { at: number; value: Locale }>();
 
-/** The deployment's UI language from `settings.ui_locale`; zh-TW when unset or unreadable. */
+/** The deployment's UI language from `settings.ui_locale`; DEFAULT_LOCALE (en) when unset or unreadable. */
 export async function deploymentLocale(database: Database): Promise<Locale> {
   const hit = cache.get(database);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;

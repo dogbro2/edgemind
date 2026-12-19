@@ -132,7 +132,7 @@ DELETE FROM users;
 2. 在供應商的 ⋯ 選單選 **模型清單**，勾選要用的模型（必要時調整「視覺／工具／推理」能力標記）。
 3. **設定 → Agent 與權限**：選預設模型。
 4. （建議）新增一個搜尋供應商，讓 `web_search` 可用。
-5. 選用：**設定 → 外觀 → 語言** 可把介面切換成 English。
+5. 選用：介面預設是 English，可在 **Settings → Appearance → Language** 切換成正體中文。
 6. 開新對話測試。
 
 完整設定說明見 [configuration.md](configuration.md)，部署後的逐項檢查見 [verification-checklist.md](verification-checklist.md)。

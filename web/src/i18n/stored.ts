@@ -6,7 +6,7 @@
  * In zh-TW nothing changes. See docs/i18n.md → "Stored system-generated text".
  */
 import zhTW from "./locales/zh-TW";
-import { DEFAULT_LOCALE, getLocale, t, type MessageKey } from "./index";
+import { SOURCE_LOCALE, getLocale, t, type MessageKey } from "./index";
 
 type Kind = "title" | "tokenName";
 
@@ -35,7 +35,7 @@ let image: ReturnType<typeof compile> | null = null;
 
 /** A stored title / token name in the active UI language when it is one of the known system-generated defaults. */
 export function storedText(text: string | null | undefined, kind: Kind = "title"): string | null | undefined {
-  if (!text || getLocale() === DEFAULT_LOCALE) return text;
+  if (!text || getLocale() === SOURCE_LOCALE) return text;
   for (const key of EXACT[kind]) if (text === zhTW[key]) return t(key);
   if (kind !== "title") return text;
   compiled ??= PATTERNS.map((k) => compile(k));
@@ -51,7 +51,7 @@ export function storedText(text: string | null | undefined, kind: Kind = "title"
 
 /** Knowledge-base chunk text: the zh-TW image placeholders written by older parsers, shown in the active language. */
 export function storedContent(text: string): string {
-  if (!text || getLocale() === DEFAULT_LOCALE) return text;
+  if (!text || getLocale() === SOURCE_LOCALE) return text;
   image ??= compile("stored.imagePlaceholder", "g");
   return text.replace(image.re, (_all, alt: string) => t("stored.imagePlaceholder", { alt }));
 }

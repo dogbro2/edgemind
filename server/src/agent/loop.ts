@@ -31,7 +31,7 @@ import {
 import { ToolDeferred, type Tool, type ToolContext, type ToolRegistry } from "./tools";
 import { resolveFilePart, type FileStore } from "../storage/files";
 import type { Message, Part } from "../../../shared/src/index";
-import { DEFAULT_LOCALE, LocalizedError, deploymentLocale, errorText, lmsg, localizeKnown, pt, type Locale } from "../i18n";
+import { DEFAULT_LOCALE, LocalizedError, SOURCE_LOCALE, deploymentLocale, errorText, lmsg, localizeKnown, pt, type Locale } from "../i18n";
 
 export interface AgentEnv {
   database: Database;
@@ -256,7 +256,7 @@ export async function runSegment(env: AgentEnv, runId: string, opts: SegmentOpti
     // Unexpected failure: record it; the lease goes stale so the run could be retried by "continue".
     // (Text in the run's language: zh-TW runs record exactly `e.message`, as before.)
     const loc = (run.checkpoint as Checkpoint | null)?.locale ?? (await deploymentLocale(db).catch(() => DEFAULT_LOCALE));
-    const text = loc === DEFAULT_LOCALE ? errMsg(e) : localizeLlmError(loc, errorText(loc, e));
+    const text = loc === SOURCE_LOCALE ? errMsg(e) : localizeLlmError(loc, errorText(loc, e));
     await saveRun(db, runId, { status: "failed", error: text, finishedAt: new Date() }).catch(() => {});
     await appendStep(db, runId, "error", { message: text }).catch(() => {});
     emit({ type: "error", error: { message: text, code: "internal" } });
@@ -379,7 +379,7 @@ async function segmentBody(
   const toolCtx = (callId: string): ToolContext => ({
     runId, conversationId, projectId, signal: workSignal, database: db, encKey: env.encKey,
     fetch: env.fetch ?? ((...a) => fetch(...a)), storage: env.storage, ai: env.ai, callId, deadline, model, registry,
-    ...(locale !== DEFAULT_LOCALE ? { locale } : {}),
+    locale,
   });
   /** A result already recorded in run_steps for this call (crash between recording and checkpointing). */
   const recordedResult = async (callId: string): Promise<{ result: unknown; isError?: boolean } | undefined> => {
@@ -618,7 +618,7 @@ async function segmentBody(
     }
 
     // ---------- 3. model step ----------
-    let ctx = await assembleContext(db, conversationId, cp.leafId, hooks, { httpUnavailable, ...(locale !== DEFAULT_LOCALE ? { locale } : {}) });
+    let ctx = await assembleContext(db, conversationId, cp.leafId, hooks, { httpUnavailable, locale });
     const tools = registry.defs((t) => toolAvailable(t) && (mode === "plan" ? t.risk === "read" : true), locale);
     // Compaction (M10): summarize older turns when the prompt nears the model's context window.
     {
@@ -632,7 +632,7 @@ async function segmentBody(
           const r = await maybeCompact(db, conversationId, cp.leafId, model, { systemTokens: fixed + slack, signal: workSignal, helper, locale });
           if (r.compacted) {
             await appendStep(db, runId, "compacted", { summarizedMessages: r.summarizedMessages });
-            ctx = await assembleContext(db, conversationId, cp.leafId, hooks, { httpUnavailable, ...(locale !== DEFAULT_LOCALE ? { locale } : {}) });
+            ctx = await assembleContext(db, conversationId, cp.leafId, hooks, { httpUnavailable, locale });
           }
         } catch (e) {
           if (workSignal.aborted) return stopSignal.aborted ? finalizeStopped() : pause("deadline");

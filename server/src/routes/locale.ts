@@ -1,6 +1,6 @@
 /**
  * Deployment UI language (owner, cookie-authenticated):
- *   GET /api/settings/locale   → { locale: "zh-TW" | "en" | null }   (null = never chosen ⇒ zh-TW)
+ *   GET /api/settings/locale   → { locale: "zh-TW" | "en" | null }   (null = never chosen ⇒ en)
  *   PUT /api/settings/locale   { locale }  → { locale }
  *
  * Stored in the existing key/value `settings` table under `ui_locale` (a new row, no migration). Used for server text

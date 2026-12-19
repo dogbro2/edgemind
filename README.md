@@ -9,7 +9,7 @@ EdgeMind is a **single-user, self-hosted, serverless** AI agent workspace that f
 - **Also deploys to Vercel** (Build Output API + Fluid compute; no Vercel AI SDK, no AI Gateway), see [docs/deploy-vercel.md](docs/deploy-vercel.md)
 - **Or runs as a long-lived Node server** (orkestr.eu, pxxl.app, Docker, any VPS), see [docs/deploy-node.md](docs/deploy-node.md)
 - **Data: Neon Postgres (with pgvector) + any S3-compatible object storage** (Neon Object Storage, Cloudflare R2, Backblaze B2, MinIO, AWS S3…)
-- **UI: 正體中文 (default) or English**, light / dark / system theme, installable as a PWA
+- **UI: English (default) or 正體中文**, light / dark / system theme, installable as a PWA
 
 ## Contents
 
@@ -102,7 +102,7 @@ EdgeMind is a **single-user, self-hosted, serverless** AI agent workspace that f
 - **Secrets vault**: encrypted API keys bound to allowed domains, filled in server-side only when `http_request` sends; the model never sees the real value.
 - **Backup and restore**: one-click full backup (settings, conversations and branches, files and versions, knowledge bases, memory, Skills, MCP, schedules, secrets; optional Markdown of every conversation). Keys are encrypted with a backup passphrase, so a backup restores onto a deployment with a different `ENCRYPTION_KEY`. Paged, so serverless size and time limits don't apply. See [docs/backup.md](docs/backup.md).
 - **PWA**: install to the desktop or a phone's home screen; shows the app shell when offline.
-- **Interface language**: 正體中文 by default; switch to English under Settings → Appearance → Language (stored per browser and as a deployment setting for server-generated text). Adding a language is one dictionary per side; see [docs/i18n.md](docs/i18n.md).
+- **Interface language**: English by default; switch to 正體中文 under Settings → Appearance → Language (stored per browser and as a deployment setting for server-generated text). Adding a language is one dictionary per side; see [docs/i18n.md](docs/i18n.md).
 
 ## Architecture
 
@@ -146,7 +146,7 @@ Browser (React SPA)
 | Scheduler | Own cron / time-zone parser | No dependencies, DST-aware; paired with each platform's native trigger |
 | Auth | One owner password (PBKDF2) + JWT HttpOnly cookie | Single user: no sign-up, no multi-user |
 | Encryption | AES-256-GCM (WebCrypto) with `ENCRYPTION_KEY` as the master key | API keys, secrets and MCP credentials are never stored in plain text |
-| i18n | Own tiny `t()` (web) and message catalog (server) | No runtime dependency; zh-TW output stays byte-identical to before |
+| i18n | Own tiny `t()` (web) and message catalog (server) | No runtime dependency; choosing zh-TW gives byte-identical output to before |
 | Tests | Vitest + real Postgres 17 + pgvector | Every provider's HTTP is tested against mock servers |
 
 ## UI tour

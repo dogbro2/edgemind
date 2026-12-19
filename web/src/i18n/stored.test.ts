@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { loadLocale } from "./index";
 import { storedContent, storedText } from "./stored";
 
-afterEach(async () => {
+beforeEach(async () => {
   await loadLocale("zh-TW");
 });
 
