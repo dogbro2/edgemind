@@ -1,5 +1,5 @@
 import type { EnvIssue } from "../../shared/src/index";
-import { DEFAULT_LOCALE, t, tz, type Locale, type MsgId } from "./i18n";
+import { SOURCE_LOCALE, t, tz, type Locale, type MsgId } from "./i18n";
 
 /** The ONLY configuration read from environment variables. Everything else lives in the DB. */
 export interface AppEnv {
@@ -41,7 +41,7 @@ const HINT_IDS = [
 
 /** The issues with their hints in `locale` (validation itself always produces the zh-TW text). */
 export function localizeEnvIssues(issues: EnvIssue[], locale: Locale): EnvIssue[] {
-  if (locale === DEFAULT_LOCALE) return issues;
+  if (locale === SOURCE_LOCALE) return issues;
   return issues.map((i) => {
     const id = HINT_IDS.find((h) => tz(h) === i.hint);
     return id ? { ...i, hint: t(locale, id) } : i;

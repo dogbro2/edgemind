@@ -132,7 +132,7 @@ DELETE FROM users;
 2. In the provider's ⋯ menu choose **Models** and tick the models you want (adjust the vision / tools / reasoning flags if needed).
 3. **Settings → Agent and permissions**: choose the default model.
 4. (Recommended) add a search provider so `web_search` works.
-5. Optional: **Settings → Appearance → Language** switches the UI to English.
+5. Optional: **Settings → Appearance → Language** switches the UI to 正體中文.
 6. Start a new conversation.
 
 Every setting is explained in [configuration.md](configuration.md); go through [verification-checklist.md](verification-checklist.md) after deploying (both 正體中文).

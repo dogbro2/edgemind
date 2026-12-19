@@ -9,7 +9,7 @@ import { asc, eq } from "drizzle-orm";
 import type { Message } from "../../../shared/src/index";
 import type { Database } from "../db/client";
 import { conversations, messages, projects, settings } from "../db/schema";
-import { localizeStatic, pt, pz, SKILL_LOCALE, type Locale } from "../i18n";
+import { DEFAULT_LOCALE, localizeStatic, pt, pz, SKILL_LOCALE, SOURCE_LOCALE, type Locale } from "../i18n";
 
 const SYSTEM_PROMPT_LINES = [
   pz("prompt.agent.context.youAreEdgemindAnAi"),
@@ -19,9 +19,9 @@ const SYSTEM_PROMPT_LINES = [
 ];
 export const DEFAULT_SYSTEM_PROMPT = SYSTEM_PROMPT_LINES.join("\n");
 
-/** The built-in system prompt in `locale` (zh-TW: exactly DEFAULT_SYSTEM_PROMPT). */
-export const defaultSystemPrompt = (locale?: Locale): string =>
-  locale && locale !== "zh-TW" ? SYSTEM_PROMPT_LINES.map((l) => localizeStatic(locale, l)).join("\n") : DEFAULT_SYSTEM_PROMPT;
+/** The built-in system prompt in `locale` (default: DEFAULT_LOCALE; zh-TW: exactly DEFAULT_SYSTEM_PROMPT). */
+export const defaultSystemPrompt = (locale: Locale = DEFAULT_LOCALE): string =>
+  locale !== SOURCE_LOCALE ? SYSTEM_PROMPT_LINES.map((l) => localizeStatic(locale, l)).join("\n") : DEFAULT_SYSTEM_PROMPT;
 
 export interface ContextHooks {
   /** M8: names + descriptions of enabled skills (progressive disclosure). */
