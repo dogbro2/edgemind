@@ -183,10 +183,13 @@ async function retry<T>(fn: () => Promise<T>, tries = 3): Promise<T> {
   throw last;
 }
 
+/** File name used for a conversation without a usable title (zh-TW default; the web UI passes its own language's word). */
+export const DEFAULT_UNTITLED_FILE_NAME = "對話";
+
 /** Characters that are unsafe in file names on common systems. */
-export function safeFileName(s: string, max = 60): string {
+export function safeFileName(s: string, max = 60, fallback = DEFAULT_UNTITLED_FILE_NAME): string {
   const t = s.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").replace(/\s+/g, " ").trim().slice(0, max);
-  return t || "對話";
+  return t || fallback;
 }
 
 async function mapLimit<T>(items: T[], limit: number, fn: (x: T) => Promise<void>): Promise<void> {
@@ -202,11 +205,11 @@ async function mapLimit<T>(items: T[], limit: number, fn: (x: T) => Promise<void
  */
 export async function runBackupExport(
   t: BackupTransport,
-  opts: BackupOptions & { passphrase?: string },
+  opts: BackupOptions & { passphrase?: string; untitledName?: string },
   out: ArchiveWriter,
   onProgress: (p: BackupProgress) => void = () => {},
 ): Promise<ExportResult> {
-  const { passphrase, ...options } = opts;
+  const { passphrase, untitledName = DEFAULT_UNTITLED_FILE_NAME, ...options } = opts;
   const start = await retry(() => t.post<BackupExportStartResponse>("/backup/export/start", { ...options, passphrase }));
   const kdf = start.manifest.secrets;
   const total = start.tables.reduce((n, x) => n + x.rows, 0);
@@ -260,8 +263,8 @@ export async function runBackupExport(
       const ids = convs.slice(i, i + 25).map((c) => c.id);
       const r = await retry(() => t.post<{ items: { id: string; title: string; markdown: string }[] }>("/backup/export/markdown", { ids }));
       for (const it of r.items) {
-        let name = `conversations/${safeFileName(it.title)}-${it.id.slice(0, 8)}.md`;
-        for (let n = 2; used.has(name); n++) name = `conversations/${safeFileName(it.title)}-${it.id.slice(0, 8)}-${n}.md`;
+        let name = `conversations/${safeFileName(it.title, 60, untitledName)}-${it.id.slice(0, 8)}.md`;
+        for (let n = 2; used.has(name); n++) name = `conversations/${safeFileName(it.title, 60, untitledName)}-${it.id.slice(0, 8)}-${n}.md`;
         used.add(name);
         await out.add(name, te.encode(it.markdown), true);
         markdown++;

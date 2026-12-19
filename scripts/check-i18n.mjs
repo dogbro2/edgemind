@@ -105,6 +105,8 @@ if (process.argv.includes("--server")) {
   const ENGLISH_ONLY = [/^server\/src\/skills\/builtin\.ts$/, /^shared\/src\/skills\.ts$/];
   // regexes / sentinels compared against zh-TW text (never shown)
   const ALLOW_SERVER = [["server/src/console/remote.ts", "^無法使用遠端 Agent API："], ["server/src/routes/workspace.ts", "'「『《"], ["server/src/llm/resolve.ts", "|~0-9A-Za-z"], ["shared/src/backup.ts", "清除並還原"],
+    // zh-TW default of the untitled-conversation file name; the web UI passes t("backupSettings.untitledConversation")
+    ["shared/src/backup.ts", "對話"],
     // a comment esbuild keeps inside the table definition
     ["server/src/db/schema.ts", "負責寫程式"], ["server/src/db/schema.ts", "研究員"],
     // SQL labels in the usage report; the browser translates them (en.server.ts)

@@ -190,6 +190,7 @@ const zhTW = {
   "backupSettings.thisCantBeUndoneType": "此動作無法復原。請輸入「{BACKUP_REPLACE_CONFIRM}」確認",
   "backupSettings.toolPermissions": "工具權限",
   "backupSettings.typeToConfirm": "請輸入「{BACKUP_REPLACE_CONFIRM}」確認",
+  "backupSettings.untitledConversation": "對話",
   "backupSettings.usageLogs": "用量紀錄",
   "backupSettings.version": "版本",
   "chat.background": "背景",

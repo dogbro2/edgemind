@@ -92,7 +92,7 @@ function ExportCard() {
       writer = await openZipWriter(backupFileName());
       const { manifest } = await runBackupExport(
         browserTransport,
-        { includeFiles: files, includeFileVersions: files && versions, includeSecrets: secrets, includeUsage: usage, includeMarkdown: markdown, passphrase: secrets ? pass : undefined },
+        { includeFiles: files, includeFileVersions: files && versions, includeSecrets: secrets, includeUsage: usage, includeMarkdown: markdown, passphrase: secrets ? pass : undefined, untitledName: t("backupSettings.untitledConversation") },
         writer,
         setProgress,
       );
