@@ -13,7 +13,7 @@ import { auditLogs, conversations, projects, settings, toolPolicies } from "../d
 import { BadInput } from "../lib/errors";
 import { globalMode, isPermissionMode, resolveMode } from "../agent/permissions";
 import { builtinRegistry } from "../agent/tools";
-import { lmsg, tr } from "../i18n";
+import { lmsg, localizeStatic, TOOL_DEF_LOCALE, tr } from "../i18n";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SCOPES: PolicyScope[] = ["global", "project", "conversation"];
@@ -68,7 +68,7 @@ export function mountPermissions(app: Hono<HonoEnv>, deps: AppDeps) {
       conds.push(and(eq(toolPolicies.scope, "conversation"), eq(toolPolicies.scopeId, conversationId)));
     }
     out.policies = await db.select().from(toolPolicies).where(or(...conds));
-    out.tools = registry.list().map((t) => ({ name: t.name, description: t.description, risk: t.risk }));
+    out.tools = registry.list().map((t) => ({ name: t.name, description: localizeStatic(TOOL_DEF_LOCALE, t.description), risk: t.risk })); // tool definitions: always English
     return c.json(out);
   });
 

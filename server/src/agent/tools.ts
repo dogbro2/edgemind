@@ -20,7 +20,7 @@ import { subagentTool } from "../tools/subagent";
 import { agentTools } from "../tools/agents";
 import type { ResolvedModel } from "../llm";
 import type { AiBinding } from "../providers/probe";
-import { LocalizedError, lmsg, localizeSchema, localizeStatic, pz, type Locale } from "../i18n";
+import { LocalizedError, lmsg, localizeSchema, localizeStatic, pz, TOOL_DEF_LOCALE, type Locale } from "../i18n";
 
 export interface ToolContext {
   runId: string;
@@ -139,11 +139,13 @@ export class ToolRegistry {
     return (tool.targets ?? defaultTargets)(args);
   }
 
-  /** Tool definitions for the model, filtered (e.g. plan mode → read tools only). */
-  defs(filter: (t: Tool) => boolean = () => true, locale?: Locale): ToolDef[] {
-    // zh-TW (default): the objects exactly as before. Other locales: descriptions swapped, names / schema keys untouched.
-    if (!locale || locale === "zh-TW") return this.list().filter(filter).map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
-    return this.list().filter(filter).map((t) => ({ name: t.name, description: localizeStatic(locale, t.description), parameters: localizeSchema(locale, t.parameters) }));
+  /**
+   * Tool definitions for the model, filtered (e.g. plan mode → read tools only). Always English (TOOL_DEF_LOCALE),
+   * whatever the run locale: built-in descriptions / parameter descriptions are swapped, names / schema keys untouched,
+   * and MCP / user-provided descriptions pass through. `_locale` is kept for callers; it no longer changes the result.
+   */
+  defs(filter: (t: Tool) => boolean = () => true, _locale?: Locale): ToolDef[] {
+    return this.list().filter(filter).map((t) => ({ name: t.name, description: localizeStatic(TOOL_DEF_LOCALE, t.description), parameters: localizeSchema(TOOL_DEF_LOCALE, t.parameters) }));
   }
 }
 

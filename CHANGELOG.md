@@ -2,6 +2,8 @@
 
 ## 未發布
 
+- **內建 Skill 與工具定義一律英文（i18n 第四階段）**：不論介面語言，送給模型的內建工具定義（工具說明與參數說明）一律是英文，`GET /api/tools` 與權限頁的工具說明也一律英文；工具名稱與 schema 的 key 不變。工具結果／提示文字與系統提示其他部分仍依執行語言，zh-TW 除了工具定義與 Skill 文字之外與 `main` 逐字相同（`server/test/prompt-identity.test.ts`）。內建 Skill 的中文文字（`e2b-sandbox`、`self-hosted-runner`、`vercel-sandbox` 的 SKILL.md，以及 `e2b-sandbox` 的 `references/node-template.md`；另外兩份 `references/api.md` 原本就是英文）翻成英文，成為所有語言唯一的版本；系統提示的 Skills 段落（標題、說明、清單）、Skill 工具說明與編輯器的新 Skill 範本也一律英文。舊資料庫已安裝的內建 Skill：描述或檔案與舊版出貨的正體中文**完全相同**時，讀取時（API、介面、匯出、系統提示、`skill_load`）改提供英文版；**不改寫資料庫或檔案、不需要 migration**，使用者建立或修改過的 Skill 照原樣。舊中文原文保留在 `server/src/skills/builtin-legacy.ts` 只用來比對。
+
 - **送給模型的提示與已存的系統標題（i18n 第三階段）**：系統提示、工具說明／參數說明、工具結果中的固定文字與標題生成提示移進伺服器目錄（`prompt.*`），每次執行依請求語言渲染（`X-EdgeMind-Locale` 標頭 → 部署設定 `ui_locale` → zh-TW，記在 run 的 checkpoint，背景續跑／排程／A2A 沿用）；zh-TW 與先前**逐字相同**（新增 prompt-identity 測試）。`GET /api/tools` 的工具說明也依請求語言輸出。資料庫裡系統產生的標題（「新對話」、`[排程]`／`[任務]`／`[群組]` 前綴、預設 token 名稱）不改寫、沒有 migration，只在英文介面顯示時翻譯；zh-TW 不變。內建 Skill 的 SKILL.md 內文仍是正體中文。`check:i18n --server` 的模型清單更新為只剩 SKILL.md 內文。英文提示只用 mock LLM 測過，尚未以真實模型測試。
 
 - **伺服器端語言（i18n）**：API 的錯誤／狀態訊息與伺服器寫入的文字（預設對話標題、`[排程]`／`[任務]`／`[群組]` 前綴、匯出 Markdown 標籤、排程說明…）改由 `server/src/i18n/{zh-TW,en}.ts`（約 560 個 id）產生。請求語言：`X-EdgeMind-Locale` 標頭（介面選過語言才送）→ 部署設定 `ui_locale` → zh-TW；不讀 `Accept-Language`。新增 `GET／PUT /api/settings/locale`，設定存在既有 `settings` 資料表（新的一列，**沒有 migration**）。沒選過語言的部署，API 回應與先前逐字相同；拋出的錯誤 `.message` 仍是 zh-TW（日誌、工具結果、送給模型的內容不變）；A2A、Agent API、排程等沒有介面標頭的呼叫跟隨部署設定。備份「取代」確認接受「清除並還原」以及目前語言的片語（英文 `ERASE AND RESTORE`）。已用舊版資料庫實測升級：既有登入、A2A／Agent API token、排程 token、清單與錯誤回應都不受影響。docs/i18n.md 說明如何為介面與伺服器新增語言。

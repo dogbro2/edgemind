@@ -340,9 +340,7 @@ const promptsEn: PromptCatalog = {
   "prompt.usage.index.dailySpendingLimitReachedToday": "Daily spending limit reached (today {todayUsd} / limit {dailyUsd}); model calls are paused. Raise the limit on the “Usage” page or wait until tomorrow ({timezone}).",
   "prompt.usage.index.monthlySpendingLimitReachedThis": "Monthly spending limit reached (this month {monthUsd} / limit {monthlyUsd}); model calls are paused. Raise the limit on the “Usage” page.",
   "prompt.usage.index.thisMonthSSpendingHas": "This month's spending has reached {monthlyUsd}% of the monthly limit ({monthUsd} / {monthlyUsd3}).",
-  "prompt.usage.index.todaySSpendingHasReached": "Today's spending has reached {dailyUsd}% of the daily limit ({todayUsd} / {dailyUsd3}).",  "prompt.skills.builtin.e2bSandbox.description": "Run code or commands in an E2B cloud sandbox (full Linux + Python/JS/Bash, internet access, pip install). Use it when you need a real Python environment, need to run Python in background mode, or the limits of code_run aren't enough. Calls the E2B REST API via http_request + the secret E2B_API_KEY.",
-  "prompt.skills.builtin.selfHostedRunner.description": "Run code in many languages (C/C++/Java/Go/Rust/Python…) through the user's self-hosted Piston or Judge0 code execution service and get stdout/stderr/exit code. Use it when the user has self-hosted one and set PISTON_URL or JUDGE0_URL in secrets.",
-  "prompt.skills.builtin.vercelSandbox.description": "Run commands or programs in Vercel Sandbox (an isolated Linux microVM; the default image has Node.js LTS and Python 3.14, internet access, npm/pip install). Use it when you need a real Linux / Node / Python environment, or the limits of code_run aren't enough, and the user has a Vercel account. Calls the Vercel REST API via http_request + the secrets VERCEL_TOKEN / VERCEL_TEAM_ID / VERCEL_PROJECT_ID; works whether EdgeMind is deployed on Netlify, Cloudflare or Vercel.",
+  "prompt.usage.index.todaySSpendingHasReached": "Today's spending has reached {dailyUsd}% of the daily limit ({todayUsd} / {dailyUsd3}).",
 };
 
 export default promptsEn;

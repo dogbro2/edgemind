@@ -266,10 +266,11 @@ export class SkillStore {
     for (const p of ps) if (Array.isArray(p.s) && p.s.includes(r.id)) await this.db.update(projects).set({ enabledSkills: p.s.filter((x) => x !== r.id) }).where(eq(projects.id, p.id));
   }
 
-  async exportZip(r: SkillRow): Promise<Uint8Array> {
+  /** `serve` maps each file's bytes as served (old zh-TW built-in texts → English); the stored files are untouched. */
+  async exportZip(r: SkillRow, serve?: (r: SkillRow, path: string, data: Uint8Array) => Uint8Array): Promise<Uint8Array> {
     const files = await this.readAll(r);
     const tree: Record<string, Uint8Array> = {};
-    for (const [p, d] of files) tree[`${r.name}/${p}`] = d;
+    for (const [p, d] of files) tree[`${r.name}/${p}`] = serve ? serve(r, p, d) : d;
     return zipSync(tree, { level: 6 });
   }
 }

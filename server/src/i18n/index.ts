@@ -127,6 +127,14 @@ export function pz(id: MsgId, params?: MsgParams): string {
   return s;
 }
 
+/**
+ * Language of built-in tool definitions (descriptions and parameter descriptions sent to the model, GET /tools) and of
+ * all skill text (built-in skills, the system prompt's skills section, skill tool definitions), whatever the UI / run
+ * locale. Tool results, notices and the rest of the system prompt still follow the run locale.
+ */
+export const TOOL_DEF_LOCALE: Locale = "en";
+export const SKILL_LOCALE: Locale = "en";
+
 /** `s` in `locale` when it is a recorded prompt constant (see `pz`); any other text (user / MCP data) is returned as is. */
 export function localizeStatic(locale: Locale, s: string): string {
   if (locale === DEFAULT_LOCALE) return s;

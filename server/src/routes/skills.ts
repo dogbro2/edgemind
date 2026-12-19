@@ -14,7 +14,7 @@
  *   GET/PUT /api/settings/github               { configured } / { token | null }  (encrypted, for private repos & rate limits)
  */
 import type { Hono } from "hono";
-import { ensureBuiltinSkills } from "../skills/builtin";
+import { ensureBuiltinSkills, servedSkill, servedSkillFile } from "../skills/builtin";
 import { eq } from "drizzle-orm";
 import { skills } from "../db/schema";
 import type { SkillDetailDTO, SkillImportResult } from "../../../shared/src/index";
@@ -25,6 +25,7 @@ import { getSetting, setSetting } from "../lib/settings";
 import { SKILL_MD, SkillConflict, SkillStore, toSkillDTO, unzipSkills, type SkillFiles, type SkillRow } from "../skills/store";
 import { fetchGithubSkills } from "../skills/github";
 import { s3For } from "./files";
+import { normalizePath } from "../storage/files";
 import { errorText, lmsg, type Locale, MsgList, requestLocale, t, tz } from "../i18n";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -46,9 +47,13 @@ export async function githubToken(c: Ctx): Promise<string | null> {
   }
 }
 
+/** API view of a skill: an untouched old zh-TW built-in is shown in English (see servedSkill; the row is not changed). */
+const dto = (r: SkillRow) => toSkillDTO(servedSkill(r));
+
 async function detail(store: SkillStore, r: SkillRow): Promise<SkillDetailDTO> {
-  const md = dec.decode(await store.readFile(r, SKILL_MD));
-  return { ...toSkillDTO(r), skillMd: md, frontmatter: r.frontmatter ?? {} };
+  const md = dec.decode(servedSkillFile(r, SKILL_MD, await store.readFile(r, SKILL_MD)));
+  const s = servedSkill(r);
+  return { ...toSkillDTO(s), skillMd: md, frontmatter: s.frontmatter ?? {} };
 }
 
 async function importMany(store: SkillStore, found: { dir: string; files: SkillFiles; sourceUrl?: string }[], source: "upload" | "github", overwrite: boolean, locale: Locale): Promise<SkillImportResult> {
@@ -57,7 +62,7 @@ async function importMany(store: SkillStore, found: { dir: string; files: SkillF
     const fallbackName = f.dir.replace(/\/$/, "").split("/").pop() || "skill";
     try {
       const { row, fixed } = await store.saveFolder(f.files, { source, sourceUrl: f.sourceUrl ?? null, overwrite, fallbackName });
-      result.imported.push(toSkillDTO(row));
+      result.imported.push(dto(row));
       if (fixed.length) result.skipped.push({ name: row.name, reason: t(locale, "skills.importedWithAutomaticFixes", { v: new MsgList(fixed, "；") }) });
     } catch (e) {
       if (!(e instanceof SkillConflict) && !(e instanceof BadInput)) throw e;
@@ -83,7 +88,7 @@ export function mountSkills(app: Hono<HonoEnv>, deps: AppDeps) {
   app.get("/skills", async (c) => {
     const store = skillStore(c, deps);
     await ensureBuiltinSkills(store);
-    return c.json((await store.list()).map(toSkillDTO));
+    return c.json((await store.list()).map(dto));
   });
 
   app.post("/skills", async (c) => {
@@ -128,7 +133,7 @@ export function mountSkills(app: Hono<HonoEnv>, deps: AppDeps) {
     const body = await c.req.json().catch(() => null);
     if (typeof body?.enabled !== "boolean") throw new BadInput(lmsg("common.enabledMustBeABoolean"));
     const [row] = await store.database.db.update(skills).set({ enabled: body.enabled, updatedAt: new Date() }).where(eq(skills.id, r.id)).returning();
-    return c.json(toSkillDTO(row));
+    return c.json(dto(row));
   });
 
   app.delete("/skills/:id", async (c) => {
@@ -142,7 +147,8 @@ export function mountSkills(app: Hono<HonoEnv>, deps: AppDeps) {
     const { store, r } = await load(c);
     if (!r) return c.json({ error: "not_found" }, 404);
     const path = c.req.query("path") ?? "";
-    const data = await store.readFile(r, path);
+    const raw = await store.readFile(r, path);
+    const data = servedSkillFile(r, normalizePath(path), raw);
     const mime = r.files.find((f) => f.path === path)?.mime ?? "application/octet-stream";
     return new Response(data as BodyInit, { headers: { "content-type": mime, "cache-control": "no-store", "x-content-type-options": "nosniff", "content-disposition": "inline" } });
   });
@@ -170,7 +176,7 @@ export function mountSkills(app: Hono<HonoEnv>, deps: AppDeps) {
   app.get("/skills/:id/export", async (c) => {
     const { store, r } = await load(c);
     if (!r) return c.json({ error: "not_found" }, 404);
-    const zip = await store.exportZip(r);
+    const zip = await store.exportZip(r, servedSkillFile);
     return new Response(zip as BodyInit, {
       headers: { "content-type": "application/zip", "content-disposition": `attachment; filename="${r.name}.zip"`, "cache-control": "no-store" },
     });

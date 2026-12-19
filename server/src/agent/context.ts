@@ -9,7 +9,7 @@ import { asc, eq } from "drizzle-orm";
 import type { Message } from "../../../shared/src/index";
 import type { Database } from "../db/client";
 import { conversations, messages, projects, settings } from "../db/schema";
-import { localizeStatic, pt, pz, type Locale } from "../i18n";
+import { localizeStatic, pt, pz, SKILL_LOCALE, type Locale } from "../i18n";
 
 const SYSTEM_PROMPT_LINES = [
   pz("prompt.agent.context.youAreEdgemindAnAi"),
@@ -93,7 +93,7 @@ export async function assembleContext(database: Database, conversationId: string
   const skills = hooks.skillsSection
     ? await hooks.skillsSection({ conversationId, projectId, ...(locale ? { locale } : {}) })
     : await defaultSkillsSection(database, projectId, locale).catch(() => "");
-  if (skills.trim()) sections.push(pt(locale, "prompt.agent.context.availableSkills", { skills: skills.trim() }));
+  if (skills.trim()) sections.push(pt(SKILL_LOCALE, "prompt.agent.context.availableSkills", { skills: skills.trim() })); // skill text: always English
 
   const vault = await secretsSection(database, { httpUnavailable: opts.httpUnavailable, locale }).catch(() => "");
   if (vault) sections.push(pt(locale, "prompt.agent.context.secrets", { vault }));

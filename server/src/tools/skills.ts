@@ -11,8 +11,8 @@ import { isTextMime } from "../storage/files";
 import { decodeUtf8Window } from "../storage/files";
 import { parseSkillMd } from "../skills/frontmatter";
 import { SKILL_MD, SkillConflict, SkillStore, type SkillRow } from "../skills/store";
-import { ensureBuiltinSkills } from "../skills/builtin";
-import { DEFAULT_LOCALE, LocalizedError, lmsg, pt, pz, type Locale, type PromptId } from "../i18n";
+import { englishBuiltinDescription, ensureBuiltinSkills, servedSkillFile } from "../skills/builtin";
+import { LocalizedError, lmsg, pt, pz, SKILL_LOCALE, type Locale } from "../i18n";
 
 const MAX_CHARS = 40_000;
 const enc = new TextEncoder();
@@ -73,13 +73,13 @@ export const skillLoadTool: Tool = {
     const meta = r.files.find((f) => f.path === path);
     if (!meta) throw new LocalizedError(lmsg("prompt.tools.skills.skillHasNoFileFiles", { name: r.name, path, path3: r.files.map((f) => f.path).join(pt(ctx.locale, "prompt.common.sep")) }));
     if (!isTextMime(meta.mime, path)) return { name: r.name, path, mime: meta.mime, size: meta.size, note: pt(ctx.locale, "prompt.tools.skills.thisIsABinaryFile") };
-    const bytes = await store.readFile(r, path);
+    const bytes = servedSkillFile(r, path, await store.readFile(r, path));
     const w = windowText(bytes, offset);
     if (path !== SKILL_MD) return { name: r.name, path, content: w.text, nextOffset: w.nextOffset, totalBytes: w.totalBytes };
     const body = offset === 0 ? parseSkillMd(w.text).body : w.text;
     return {
       name: r.name,
-      description: r.description,
+      description: englishBuiltinDescription(r.name, r.description),
       instructions: body,
       nextOffset: w.nextOffset,
       files: r.files.filter((f) => f.path !== SKILL_MD).map((f) => ({ path: f.path, size: f.size })),
@@ -130,24 +130,12 @@ export const skillWriteTool: Tool = {
 
 export const skillTools: Tool[] = [skillLoadTool, skillWriteTool];
 
-/** System-prompt section: names + descriptions only (progressive disclosure). */
-const BUILTIN_DESCRIPTION_IDS: Record<string, PromptId> = {
-  "e2b-sandbox": "prompt.skills.builtin.e2bSandbox.description",
-  "self-hosted-runner": "prompt.skills.builtin.selfHostedRunner.description",
-  "vercel-sandbox": "prompt.skills.builtin.vercelSandbox.description",
-};
-
 /**
- * A built-in Skill's description in `locale` when it is still exactly the installed zh-TW text (the SKILL.md itself
- * stays as installed); a description the user edited, and every other Skill's, is returned as is.
+ * System-prompt section: names + descriptions only (progressive disclosure). Skill text is English whatever the run
+ * locale (docs/i18n.md → Skills): the section text is rendered in English, and an untouched old zh-TW built-in
+ * description is replaced by the English one. User skills' descriptions are passed through as written.
  */
-export function builtinSkillDescription(locale: Locale | undefined, name: string, description: string): string {
-  const id = BUILTIN_DESCRIPTION_IDS[name];
-  if (!locale || locale === DEFAULT_LOCALE || !id || pt(DEFAULT_LOCALE, id) !== description) return description;
-  return pt(locale, id);
-}
-
-export async function skillsSection(database: Database, projectId: string | null, locale?: Locale): Promise<string> {
+export async function skillsSection(database: Database, projectId: string | null, _locale?: Locale): Promise<string> {
   let allowed: string[] | null = null;
   if (projectId) {
     const [p] = await database.db.select({ s: projects.enabledSkills }).from(projects).where(eq(projects.id, projectId)).limit(1);
@@ -156,6 +144,6 @@ export async function skillsSection(database: Database, projectId: string | null
   const rows = (await database.db.select({ id: skills.id, name: skills.name, description: skills.description, enabled: skills.enabled }).from(skills).orderBy(asc(skills.name)))
     .filter((r) => r.enabled && (allowed === null || allowed.includes(r.id)));
   if (!rows.length) return "";
-  const lines = rows.slice(0, 100).map((r) => pt(locale, "prompt.common.sep2", { name: r.name, description: builtinSkillDescription(locale, r.name, r.description).replace(/\s+/g, " ").slice(0, 300) }));
-  return pt(locale, "prompt.tools.skills.whenTheTaskMatchesThe", { lines: lines.join("\n") });
+  const lines = rows.slice(0, 100).map((r) => pt(SKILL_LOCALE, "prompt.common.sep2", { name: r.name, description: englishBuiltinDescription(r.name, r.description).replace(/\s+/g, " ").slice(0, 300) }));
+  return pt(SKILL_LOCALE, "prompt.tools.skills.whenTheTaskMatchesThe", { lines: lines.join("\n") });
 }

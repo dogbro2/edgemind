@@ -85,9 +85,11 @@ console.log(`\nweb/src outside locales: ${han} string(s) with Han characters, ${
 
 // Informational (--server): Han text left in server/src and shared/src string literals, outside the server message
 // catalogs (server/src/i18n/*). Each one is classified as
-//   model   – SKILL.md bodies of the built-in skills (read by the model, kept in zh-TW on purpose). Every other
-//             model-facing prompt / tool description now lives in the server catalogs (prompt.* ids, rendered per run
-//             locale; zh-TW byte-identical), so it is skipped with server/src/i18n/*;
+//   legacy  – the old zh-TW texts of the built-in skills (server/src/skills/builtin-legacy.ts), kept byte-for-byte only
+//             to recognize untouched rows of older databases and serve them in English; never sent as is. The built-in
+//             skills themselves (server/src/skills/builtin.ts) are English only and must have no Han text at all.
+//             Every model-facing prompt / tool description lives in the server catalogs (prompt.* ids; tool
+//             definitions and skill text always rendered in English), so it is skipped with server/src/i18n/*;
 //   table   – produced deep in the agent loop / LLM clients / shared labels, translated in the browser by
 //             web/src/i18n/locales/en.server.ts (exact wording, `{param}` slots);
 //   other   – neither: shows in zh-TW in the English UI (or is a regex / sentinel, see ALLOW_SERVER).
@@ -97,16 +99,17 @@ if (process.argv.includes("--server")) {
   const { textTranslations } = await import(`data:text/javascript;base64,${Buffer.from(tableJs).toString("base64")}`);
   const res = Object.keys(textTranslations).map((k) => new RegExp(`^${k.split(/(\{[\w$]+\})/).map((p) => (/^\{[\w$]+\}$/.test(p) ? "[\\s\\S]*?" : p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("")}$`));
   const SRC = fileURLToPath(new URL("..", import.meta.url));
-  // built-in SKILL.md bodies (zh-TW only; see docs/i18n.md)
-  const MODEL_FILES = [/^server\/src\/skills\/builtin\.ts$/, /^shared\/src\/skills\.ts$/];
-  const MODEL_TEXT = [];
+  // old zh-TW built-in skill texts, matched against stored rows (see docs/i18n.md → Skills)
+  const LEGACY_FILES = [/^server\/src\/skills\/builtin-legacy\.ts$/];
+  // must stay free of Han text: built-in skills are English for every locale
+  const ENGLISH_ONLY = [/^server\/src\/skills\/builtin\.ts$/, /^shared\/src\/skills\.ts$/];
   // regexes / sentinels compared against zh-TW text (never shown)
   const ALLOW_SERVER = [["server/src/console/remote.ts", "^無法使用遠端 Agent API："], ["server/src/routes/workspace.ts", "'「『《"], ["server/src/llm/resolve.ts", "|~0-9A-Za-z"], ["shared/src/backup.ts", "清除並還原"],
     // a comment esbuild keeps inside the table definition
     ["server/src/db/schema.ts", "負責寫程式"], ["server/src/db/schema.ts", "研究員"],
     // SQL labels in the usage report; the browser translates them (en.server.ts)
     ["server/src/usage/index.ts", "（不屬於對話）"], ["server/src/usage/index.ts", "（無專案）"]];
-  const counts = { model: 0, table: 0, other: 0, allowed: 0 };
+  const counts = { legacy: 0, table: 0, other: 0, allowed: 0, englishOnly: 0 };
   const others = [];
   for (const dir of ["server/src", "shared/src"]) {
     for (const f of files(join(SRC, dir))) {
@@ -118,7 +121,11 @@ if (process.argv.includes("--server")) {
         if (!HAN.test(lit)) continue;
         const body = lit.slice(1, -1);
         if (ALLOW_SERVER.some(([af, l]) => af === rel && body.includes(l))) counts.allowed++;
-        else if (MODEL_FILES.some((r) => r.test(rel)) || MODEL_TEXT.some((p) => body.startsWith(p) || body.includes(p) && p.length > 3)) counts.model++;
+        else if (LEGACY_FILES.some((r) => r.test(rel))) counts.legacy++;
+        else if (ENGLISH_ONLY.some((r) => r.test(rel))) {
+          counts.englishOnly++;
+          others.push(`SKILL  ${rel}  built-in skill text must be English: ${lit.length > 100 ? lit.slice(0, 100) + "…" : lit}`);
+        }
         else {
           const sample = lit.startsWith("`") ? body.replace(/\$\{[^}]*\}/g, "X") : body;
           if (res.some((re) => re.test(sample))) counts.table++;
@@ -131,6 +138,7 @@ if (process.argv.includes("--server")) {
     }
   }
   for (const o of others) console.log(o);
-  console.log(`server/src + shared/src outside catalogs: ${counts.model} SKILL.md body (zh on purpose), ${counts.table} translated by en.server.ts in the browser, ${counts.other} other, ${counts.allowed} allowlisted.`);
+  console.log(`server/src + shared/src outside catalogs: ${counts.legacy} old zh-TW built-in skill text (recognized, served in English), ${counts.englishOnly} Han in built-in skills (must be 0), ${counts.table} translated by en.server.ts in the browser, ${counts.other} other, ${counts.allowed} allowlisted.`);
+  if (strict && counts.englishOnly > 0) process.exit(1);
 }
 if (strict && han + punct > 0) process.exit(1);

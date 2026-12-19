@@ -28,7 +28,7 @@ import { loadBranch } from "../agent/context";
 import { collect, resolveModel, streamChat, usableModelId } from "../llm";
 import { resultToString } from "../llm/types";
 import { fileStore } from "./files";
-import { DEFAULT_LOCALE, lmsg, localizeStatic, requestLocale, storedTitle, t, tr, tz, type Locale, pt } from "../i18n";
+import { DEFAULT_LOCALE, lmsg, localizeStatic, requestLocale, storedTitle, t, tr, tz, type Locale, pt, TOOL_DEF_LOCALE } from "../i18n";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
@@ -406,9 +406,9 @@ export function mountWorkspace(app: Hono<HonoEnv>, deps: AppDeps) {
 
   app.get("/tools", async (c) => {
     const mcp = await buildMcpTools(c.get("database"), null).catch(() => []);
-    const loc = requestLocale(c);
+    // tool definitions are always English (TOOL_DEF_LOCALE), whatever the UI language
     const out: ToolInfoDTO[] = registry.withTools(mcp).list().map((t) => ({
-      name: t.name, description: localizeStatic(loc, t.description), risk: t.risk,
+      name: t.name, description: localizeStatic(TOOL_DEF_LOCALE, t.description), risk: t.risk,
       ...(t.interactive ? { interactive: true } : {}), ...(t.projectOnly ? { projectOnly: true } : {}),
     }));
     return c.json(out);

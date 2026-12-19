@@ -338,9 +338,7 @@ const promptsZhTW = {
   "prompt.usage.index.dailySpendingLimitReachedToday": "已達每日花費上限（今日 {todayUsd} / 上限 {dailyUsd}），模型呼叫已暫停；可到「用量」頁調高上限，或等到明天（{timezone}）。",
   "prompt.usage.index.monthlySpendingLimitReachedThis": "已達每月花費上限（本月 {monthUsd} / 上限 {monthlyUsd}），模型呼叫已暫停；可到「用量」頁調高上限。",
   "prompt.usage.index.thisMonthSSpendingHas": "本月花費已達每月上限的 {monthlyUsd}%（{monthUsd} / {monthlyUsd3}）。",
-  "prompt.usage.index.todaySSpendingHasReached": "今日花費已達每日上限的 {dailyUsd}%（{todayUsd} / {dailyUsd3}）。",  "prompt.skills.builtin.e2bSandbox.description": "在 E2B 雲端沙盒（完整 Linux + Python/JS/Bash，可上網、可 pip install）執行程式碼或指令。需要真正的 Python 環境、背景模式下要跑 Python、或 code_run 的限制不夠用時使用。透過 http_request + 密鑰 E2B_API_KEY 呼叫 E2B REST API。",
-  "prompt.skills.builtin.selfHostedRunner.description": "透過使用者自架的 Piston 或 Judge0 程式執行服務跑多種語言（C/C++/Java/Go/Rust/Python…）的程式碼，取得 stdout/stderr/結束碼。使用者已自架並在密鑰設定 PISTON_URL 或 JUDGE0_URL 時使用。",
-  "prompt.skills.builtin.vercelSandbox.description": "在 Vercel Sandbox（隔離的 Linux microVM，預設映像含 Node.js LTS 與 Python 3.14，可上網、可 npm/pip install）執行指令或程式。需要真正的 Linux／Node／Python 環境、或 code_run 的限制不夠用、而使用者有 Vercel 帳號時使用。透過 http_request + 密鑰 VERCEL_TOKEN／VERCEL_TEAM_ID／VERCEL_PROJECT_ID 呼叫 Vercel REST API；EdgeMind 部署在 Netlify、Cloudflare 或 Vercel 都能用。",
+  "prompt.usage.index.todaySSpendingHasReached": "今日花費已達每日上限的 {dailyUsd}%（{todayUsd} / {dailyUsd3}）。",
 };
 
 export default promptsZhTW;

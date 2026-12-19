@@ -100,13 +100,14 @@ describe("request locale", () => {
     expect((await c.req("GET", missingConv, undefined, { headers: { "accept-language": "en-US,en;q=0.9" } })).body.message).toBe("找不到對話");
   });
 
-  it("GET /tools descriptions follow the request locale; zh-TW is the registry text as is", async () => {
+  it("GET /tools descriptions are English whatever the request locale (tool definitions are always English)", async () => {
     const c = h.client();
     const zh = (await c.get("/tools")).body as { name: string; description: string }[];
     const en = (await c.req("GET", "/tools", undefined, { headers: EN })).body as { name: string; description: string }[];
     expect(en.map((t) => t.name)).toEqual(zh.map((t) => t.name));
-    expect(zh.some((t) => /[\u4e00-\u9fff]/.test(t.description))).toBe(true);
-    expect(en.some((t, i) => t.description !== zh[i].description)).toBe(true);
+    expect(zh).toEqual(en);
+    expect(zh.filter((t) => /\p{Script=Han}/u.test(t.description)).map((t) => t.name)).toEqual([]);
+    expect(zh.find((t) => t.name === "skill_load")?.description).toMatch(/^Load a Skill.s full instructions/);
   });
 
   it("deployment setting applies to header-less requests (API clients, cron); the header still wins", async () => {
