@@ -2,6 +2,8 @@
 
 ## 未發布
 
+- **文件**：`README.md` 改以英文為主，正體中文版移到 `README.zh-TW.md`（`README.en.md` 保留為指向新位置的短頁）。Vercel 部署文件改寫為完整指南：英文 `docs/deploy-vercel.md`、正體中文 `docs/deploy-vercel.zh-TW.md`（準備事項、與 Netlify 的差異、Neon 與函式區域、匯入設定、建置期變數、背景模式與 Deployment Protection、排程觸發、自訂網域、疑難排解）。
+- **備份 Markdown 檔名**：沒有標題的對話，英文介面匯出時檔名改為 `Conversation-…`，正體中文維持「對話」。
 - **內建 Skill 與工具定義一律英文（i18n 第四階段）**：不論介面語言，送給模型的內建工具定義（工具說明與參數說明）一律是英文，`GET /api/tools` 與權限頁的工具說明也一律英文；工具名稱與 schema 的 key 不變。工具結果／提示文字與系統提示其他部分仍依執行語言，zh-TW 除了工具定義與 Skill 文字之外與 `main` 逐字相同（`server/test/prompt-identity.test.ts`）。內建 Skill 的中文文字（`e2b-sandbox`、`self-hosted-runner`、`vercel-sandbox` 的 SKILL.md，以及 `e2b-sandbox` 的 `references/node-template.md`；另外兩份 `references/api.md` 原本就是英文）翻成英文，成為所有語言唯一的版本；系統提示的 Skills 段落（標題、說明、清單）、Skill 工具說明與編輯器的新 Skill 範本也一律英文。舊資料庫已安裝的內建 Skill：描述或檔案與舊版出貨的正體中文**完全相同**時，讀取時（API、介面、匯出、系統提示、`skill_load`）改提供英文版；**不改寫資料庫或檔案、不需要 migration**，使用者建立或修改過的 Skill 照原樣。舊中文原文保留在 `server/src/skills/builtin-legacy.ts` 只用來比對。
 
 - **送給模型的提示與已存的系統標題（i18n 第三階段）**：系統提示、工具說明／參數說明、工具結果中的固定文字與標題生成提示移進伺服器目錄（`prompt.*`），每次執行依請求語言渲染（`X-EdgeMind-Locale` 標頭 → 部署設定 `ui_locale` → zh-TW，記在 run 的 checkpoint，背景續跑／排程／A2A 沿用）；zh-TW 與先前**逐字相同**（新增 prompt-identity 測試）。`GET /api/tools` 的工具說明也依請求語言輸出。資料庫裡系統產生的標題（「新對話」、`[排程]`／`[任務]`／`[群組]` 前綴、預設 token 名稱）不改寫、沒有 migration，只在英文介面顯示時翻譯；zh-TW 不變。內建 Skill 的 SKILL.md 內文仍是正體中文。`check:i18n --server` 的模型清單更新為只剩 SKILL.md 內文。英文提示只用 mock LLM 測過，尚未以真實模型測試。
