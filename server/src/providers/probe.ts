@@ -336,6 +336,6 @@ export async function testProvider(f: Fetch, t: ProbeTarget, opts: { model?: str
     }
     return done(false, lmsg("providers.unknownProviderType"));
   } catch (e) {
-    return done(false, e instanceof ProviderHttpError ? e.message : `錯誤：${(e as Error).message}`);
+    return done(false, e instanceof ProviderHttpError ? e.message : lmsg("prompt.common.error", { error: (e as Error).message }));
   }
 }

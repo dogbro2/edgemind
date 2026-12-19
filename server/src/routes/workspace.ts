@@ -28,7 +28,7 @@ import { loadBranch } from "../agent/context";
 import { collect, resolveModel, streamChat, usableModelId } from "../llm";
 import { resultToString } from "../llm/types";
 import { fileStore } from "./files";
-import { DEFAULT_LOCALE, lmsg, requestLocale, t, tr, tz, type Locale } from "../i18n";
+import { DEFAULT_LOCALE, lmsg, localizeStatic, requestLocale, storedTitle, t, tr, tz, type Locale, pt } from "../i18n";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
@@ -270,10 +270,10 @@ export function mountWorkspace(app: Hono<HonoEnv>, deps: AppDeps) {
     const b = await collect(
       streamChat(model.cfg, {
         model: model.model,
-        system: "你負責替對話取標題。只輸出標題本身：不超過 20 個字、不加引號或句號；使用者用中文時用正體中文。",
-        messages: [{ role: "user", parts: [{ type: "text", text: `使用者：${userText}\n\n助理：${assistantText.slice(0, 800)}\n\n請為這段對話取一個簡短標題。` }] }],
+        system: pt(requestLocale(c), "prompt.routes.workspace.youGiveConversationsTitlesOutput"),
+        messages: [{ role: "user", parts: [{ type: "text", text: pt(requestLocale(c), "prompt.routes.workspace.userAssistantGiveThisConversation", { userText, assistantText: assistantText.slice(0, 800) }) }] }],
         maxTokens: 60,
-      }),
+      }, { locale: requestLocale(c) }),
     );
     if (b.usage) await recordLlmUsage(database, { providerId: model.providerId, model: model.model, modelRowId: model.modelRowId, conversationId: id, usage: b.usage }).catch(() => {});
     const raw = b.message().parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("").trim();
@@ -291,7 +291,7 @@ export function mountWorkspace(app: Hono<HonoEnv>, deps: AppDeps) {
     if (!conv) return c.json({ error: "not_found", message: tr(c, "common.conversationNotFound") }, 404);
     const format = c.req.query("format") === "json" ? "json" : "md";
     const branch = await loadBranch(database, id, conv.activeLeafId);
-    const title = conv.title ?? tr(c, "common.conversation");
+    const title = conv.title != null ? storedTitle(requestLocale(c), conv.title) : tr(c, "common.conversation");
     const safe = encodeURIComponent(title.replace(/[\\/:*?"<>|]/g, "_").slice(0, 80));
     if (format === "json") {
       const body = JSON.stringify({
@@ -406,8 +406,9 @@ export function mountWorkspace(app: Hono<HonoEnv>, deps: AppDeps) {
 
   app.get("/tools", async (c) => {
     const mcp = await buildMcpTools(c.get("database"), null).catch(() => []);
+    const loc = requestLocale(c);
     const out: ToolInfoDTO[] = registry.withTools(mcp).list().map((t) => ({
-      name: t.name, description: t.description, risk: t.risk,
+      name: t.name, description: localizeStatic(loc, t.description), risk: t.risk,
       ...(t.interactive ? { interactive: true } : {}), ...(t.projectOnly ? { projectOnly: true } : {}),
     }));
     return c.json(out);

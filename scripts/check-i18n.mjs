@@ -85,7 +85,9 @@ console.log(`\nweb/src outside locales: ${han} string(s) with Han characters, ${
 
 // Informational (--server): Han text left in server/src and shared/src string literals, outside the server message
 // catalogs (server/src/i18n/*). Each one is classified as
-//   model   – text for the model (system prompts, tool descriptions / results): intentionally not translated;
+//   model   – SKILL.md bodies of the built-in skills (read by the model, kept in zh-TW on purpose). Every other
+//             model-facing prompt / tool description now lives in the server catalogs (prompt.* ids, rendered per run
+//             locale; zh-TW byte-identical), so it is skipped with server/src/i18n/*;
 //   table   – produced deep in the agent loop / LLM clients / shared labels, translated in the browser by
 //             web/src/i18n/locales/en.server.ts (exact wording, `{param}` slots);
 //   other   – neither: shows in zh-TW in the English UI (or is a regex / sentinel, see ALLOW_SERVER).
@@ -95,10 +97,9 @@ if (process.argv.includes("--server")) {
   const { textTranslations } = await import(`data:text/javascript;base64,${Buffer.from(tableJs).toString("base64")}`);
   const res = Object.keys(textTranslations).map((k) => new RegExp(`^${k.split(/(\{[\w$]+\})/).map((p) => (/^\{[\w$]+\}$/.test(p) ? "[\\s\\S]*?" : p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("")}$`));
   const SRC = fileURLToPath(new URL("..", import.meta.url));
-  // whole files whose Chinese text is model-facing
-  const MODEL_FILES = [/^server\/src\/agent\/(context|tools)\.ts$/, /^server\/src\/llm\/(prepare|types)\.ts$/, /^server\/src\/skills\/builtin\.ts$/, /^server\/src\/tools\/(?!ssrf)/, /^server\/src\/memory\/index\.ts$/, /^server\/src\/sandbox\//];
-  // model-facing literals inside mixed files (prefix of the literal body)
-  const MODEL_TEXT = ["你是", "你上次", "群組「", "請根據以上結果", "以下是前置任務的結果", "任務內容：", "完成後，最後一則回覆", "你上次發言後的新訊息", "身分在群組中回覆", "### ${i + 1}", "【主控臺", "【群組對話】", "其他成員：", "（沒有新訊息）", "找不到密鑰：${missing", "。請改用上列名稱", "name: my-skill", "錯誤：", "- ${", "（沒有其他成員）", "（未描述）", "（沒有文字結果）", "你負責替對話取標題", "使用者：${", "[${", "使用者", "系統", "使用者已", "[附件", "使用者取消", "只能在專案內", "未在此專案啟用", "未知的工具", "使用者略過", "權限禁止執行", "使用者拒絕", "工具執行失敗", "這個專案的「啟用的工具」", "目前的權限模式是", "權限規則禁止", "瀏覽器沒有回傳結果", "…[內容過長", "…[已截斷", "MCP 工具回報錯誤", "（MCP 工具沒有回傳內容）", "[資源", "，已省略]", "（未知文件）", "…[檔案過長", "…（已截斷）", "「設定 → 密鑰」目前沒有", "（名稱需完全相符", "；「", "已設定，可以使用", "值已存好", "使用者已在「設定", "使用方式：", "你看不到真值", "注意：本次對話", "[已遮蔽", " 等 ", "（${r.description", "[資料]"];
+  // built-in SKILL.md bodies (zh-TW only; see docs/i18n.md)
+  const MODEL_FILES = [/^server\/src\/skills\/builtin\.ts$/, /^shared\/src\/skills\.ts$/];
+  const MODEL_TEXT = [];
   // regexes / sentinels compared against zh-TW text (never shown)
   const ALLOW_SERVER = [["server/src/console/remote.ts", "^無法使用遠端 Agent API："], ["server/src/routes/workspace.ts", "'「『《"], ["server/src/llm/resolve.ts", "|~0-9A-Za-z"], ["shared/src/backup.ts", "清除並還原"],
     // a comment esbuild keeps inside the table definition
@@ -130,6 +131,6 @@ if (process.argv.includes("--server")) {
     }
   }
   for (const o of others) console.log(o);
-  console.log(`server/src + shared/src outside catalogs: ${counts.model} model-facing (kept on purpose), ${counts.table} translated by en.server.ts in the browser, ${counts.other} other, ${counts.allowed} allowlisted.`);
+  console.log(`server/src + shared/src outside catalogs: ${counts.model} SKILL.md body (zh on purpose), ${counts.table} translated by en.server.ts in the browser, ${counts.other} other, ${counts.allowed} allowlisted.`);
 }
 if (strict && han + punct > 0) process.exit(1);

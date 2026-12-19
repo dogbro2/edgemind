@@ -925,6 +925,16 @@ const en: Messages = {
   "usage.todayThisMonth": " Today {v} · this month {v2}.",
   "usage.unlimited": "Unlimited",
   "usage.warningRatio": "Warning ratio (%)",
+  // ---- display of stored system-generated text (i18n/stored.ts) ----
+  "stored.newChat": "New chat",
+  "stored.scheduledTask": "Scheduled task",
+  "stored.scheduleTitle": "[Schedule] {name}",
+  "stored.taskTitle": "[Task] {title}",
+  "stored.groupTitle": "[Group] {title} · {name}",
+  "stored.remoteConsole": "[Remote] Console",
+  "stored.a2aClient": "A2A client",
+  "stored.consoleToken": "Console",
+  "stored.imagePlaceholder": "[Image: {alt}]",
 };
 
 export default en;

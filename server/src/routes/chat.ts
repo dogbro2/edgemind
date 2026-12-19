@@ -27,7 +27,7 @@ import { ensureBuiltinSkills } from "../skills/builtin";
 import { SkillStore } from "../skills/store";
 import { isPermissionMode } from "../agent/permissions";
 import { usableModelId } from "../llm";
-import { errorText, lmsg, requestLocale, tr, tz } from "../i18n";
+import { DEFAULT_LOCALE, deploymentLocale, errorText, lmsg, requestLocale, tr, tz } from "../i18n";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
@@ -161,7 +161,7 @@ async function lastSeq(c: Ctx, runId: string): Promise<number> {
   return Number(r?.n ?? 0);
 }
 
-const str = (v: unknown, max: number): string | undefined => (typeof v === "string" ? (v.length > max ? `${v.slice(0, max)}\n…[已截斷]` : v) : undefined);
+const str = (v: unknown, max: number): string | undefined => (typeof v === "string" ? (v.length > max ? tz("prompt.routes.chat.truncated", { max: v.slice(0, max) }) : v) : undefined);
 
 /** Validate / cap what the browser reports (never trust its sizes). File ids must exist. */
 async function sanitizeClientResult(c: Ctx, raw: any): Promise<ClientToolResult> {
@@ -440,6 +440,12 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
     }
 
     const checkpoint: Checkpoint = { leafId: userMessageId, options: parseOptions(body.options) };
+    // The turn's model-facing language: this request's (header → setting). Stored only when it differs from what a
+    // later segment would resolve anyway, so zh-TW deployments keep exactly the checkpoints they always had.
+    {
+      const locale = requestLocale(c);
+      if (locale !== DEFAULT_LOCALE || (await deploymentLocale(database)) !== DEFAULT_LOCALE) checkpoint.locale = locale;
+    }
     const [run] = await db
       .insert(runs)
       .values({ conversationId, userMessageId, status: "pending", mode, modelId, maxSteps: await maxStepsSetting(c, body.maxSteps), checkpoint })
@@ -473,7 +479,7 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
       stepCount: run.stepCount, maxSteps: run.maxSteps, error: run.error, finishReason: cp?.finishReason ?? null,
       createdAt: run.createdAt.toISOString(), updatedAt: run.updatedAt.toISOString(), finishedAt: run.finishedAt?.toISOString() ?? null,
       ...runLiveness(run),
-      approvals: await pendingApprovals(c.get("database"), run.id, registry),
+      approvals: await pendingApprovals(c.get("database"), run.id, registry, requestLocale(c)),
     });
   });
 
@@ -544,7 +550,7 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
         if (run.status === "waiting_approval") {
           if (!approvalsSent) {
             approvalsSent = true;
-            emit({ type: "approval-required", approvals: await pendingApprovals(c.get("database"), id, registry) });
+            emit({ type: "approval-required", approvals: await pendingApprovals(c.get("database"), id, registry, requestLocale(c)) });
           }
           emit({ type: "done", status: "waiting_approval" });
           return;
@@ -617,7 +623,7 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
     }
     await db.insert(auditLogs).values({ action: appr.kind === "question" ? "ask_user_answer" : appr.kind === "client" ? "client_tool_result" : "tool_approval", runId: id, conversationId: run.conversationId, toolName: appr.toolName, decision: status, detail: { toolCallId: appr.toolCallId, scope } });
     await appendStep(database, id, "approval", { approvalId: appr.id, toolCallId: appr.toolCallId, toolName: appr.toolName, status, scope, kind: appr.kind });
-    const remaining = await pendingApprovals(database, id, registry);
+    const remaining = await pendingApprovals(database, id, registry, requestLocale(c));
     let runStatus = run.status as RunStatus;
     if (!remaining.length && run.status === "waiting_approval") {
       if (await transition(database, id, ["waiting_approval"], { status: "paused" })) runStatus = "paused";
@@ -668,7 +674,7 @@ export function mountChat(app: Hono<HonoEnv>, deps: AppDeps): ChatApi {
       .where(and(eq(runs.conversationId, id), inArray(runs.status, ["pending", "running", "paused", "waiting_approval", "stopping"])))
       .orderBy(desc(runs.createdAt)).limit(1);
     const activeRun = open
-      ? { id: open.id, status: open.status, mode: open.mode, ...runLiveness(open), approvals: await pendingApprovals(c.get("database"), open.id, registry), lastSeq: await lastSeq(c, open.id) }
+      ? { id: open.id, status: open.status, mode: open.mode, ...runLiveness(open), approvals: await pendingApprovals(c.get("database"), open.id, registry, requestLocale(c)), lastSeq: await lastSeq(c, open.id) }
       : null;
     return c.json({
       conversation: { id: conv.id, title: conv.title, projectId: conv.projectId, activeLeafId: conv.activeLeafId, permissionMode: conv.permissionMode, modelId: conv.modelId },

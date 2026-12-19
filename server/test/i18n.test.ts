@@ -20,7 +20,7 @@ const placeholders = (s: string) => [...new Set([...s.matchAll(/\{([\w$]+)\}/g)]
 describe("catalog", () => {
   it("en has every zh-TW id with the same placeholders", () => {
     expect(Object.keys(en).sort()).toEqual(Object.keys(zhTW).sort());
-    for (const id of Object.keys(zhTW) as MsgId[]) expect([id, placeholders(en[id])]).toEqual([id, placeholders(zhTW[id])]);
+    for (const id of Object.keys(zhTW) as (keyof typeof zhTW)[]) expect([id, placeholders(en[id])]).toEqual([id, placeholders(zhTW[id])]);
   });
 
   // Snapshot of the zh-TW text of user-visible strings that used to be hard-coded: with no locale set they must render
@@ -98,6 +98,15 @@ describe("request locale", () => {
     expect((await c.post("/projects", { name: "" }, { headers: EN })).body).toEqual({ error: "bad_request", message: "Enter a project name" });
     // Accept-Language is ignored on purpose
     expect((await c.req("GET", missingConv, undefined, { headers: { "accept-language": "en-US,en;q=0.9" } })).body.message).toBe("找不到對話");
+  });
+
+  it("GET /tools descriptions follow the request locale; zh-TW is the registry text as is", async () => {
+    const c = h.client();
+    const zh = (await c.get("/tools")).body as { name: string; description: string }[];
+    const en = (await c.req("GET", "/tools", undefined, { headers: EN })).body as { name: string; description: string }[];
+    expect(en.map((t) => t.name)).toEqual(zh.map((t) => t.name));
+    expect(zh.some((t) => /[\u4e00-\u9fff]/.test(t.description))).toBe(true);
+    expect(en.some((t, i) => t.description !== zh[i].description)).toBe(true);
   });
 
   it("deployment setting applies to header-less requests (API clients, cron); the header still wins", async () => {

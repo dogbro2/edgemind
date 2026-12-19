@@ -10,7 +10,7 @@ import { BadInput } from "../lib/errors";
 import { setSetting } from "../lib/settings";
 import { isValidTimezone } from "../scheduler/cron";
 import { getSpendCaps, normalizeSpendCaps, spendStatus, usageReport } from "../usage";
-import { lmsg } from "../i18n";
+import { lmsg, requestLocale } from "../i18n";
 
 export function mountUsage(app: Hono<HonoEnv>) {
   app.get("/usage", async (c) => {
@@ -22,7 +22,7 @@ export function mountUsage(app: Hono<HonoEnv>) {
     }
   });
 
-  app.get("/usage/status", async (c) => c.json(await spendStatus(c.get("database"))));
+  app.get("/usage/status", async (c) => c.json(await spendStatus(c.get("database"), undefined, requestLocale(c))));
 
   app.get("/settings/spend-caps", async (c) => c.json(await getSpendCaps(c.get("database"))));
 

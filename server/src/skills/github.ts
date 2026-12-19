@@ -81,9 +81,9 @@ export async function fetchGithubSkills(fetchFn: Fetch, url: string, token?: str
   const out: { dir: string; files: SkillFiles; sourceUrl: string }[] = [];
   for (const dir of dirs) {
     const mine = blobs.filter((b) => b.path.startsWith(dir) && !b.path.split("/").some((s) => s === ".git" || s === "__MACOSX"));
-    if (mine.length > MAX_SKILL_FILES) throw new BadInput(lmsg("skills.hasMoreThanFiles", { what: dir || "根目錄", n: MAX_SKILL_FILES }));
-    if (mine.some((b) => (b.size ?? 0) > MAX_SKILL_FILE_BYTES)) throw new BadInput(lmsg("skills.hasAFileOver5", { what: dir || "根目錄" }));
-    if (mine.reduce((n, b) => n + (b.size ?? 0), 0) > MAX_SKILL_TOTAL_BYTES) throw new BadInput(lmsg("skills.isOver20MbIn", { what: dir || "根目錄" }));
+    if (mine.length > MAX_SKILL_FILES) throw new BadInput(lmsg("skills.hasMoreThanFiles", { what: dir || lmsg("prompt.skills.github.theRootFolder"), n: MAX_SKILL_FILES }));
+    if (mine.some((b) => (b.size ?? 0) > MAX_SKILL_FILE_BYTES)) throw new BadInput(lmsg("skills.hasAFileOver5", { what: dir || lmsg("prompt.skills.github.theRootFolder") }));
+    if (mine.reduce((n, b) => n + (b.size ?? 0), 0) > MAX_SKILL_TOTAL_BYTES) throw new BadInput(lmsg("skills.isOver20MbIn", { what: dir || lmsg("prompt.skills.github.theRootFolder") }));
     const files: SkillFiles = new Map();
     const queue = [...mine];
     const worker = async () => {

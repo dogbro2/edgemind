@@ -25,7 +25,7 @@ import {
 } from "../backup/service";
 import { ensureCors, originOf, s3For } from "./files";
 import { branchToMarkdown } from "./workspace";
-import { lmsg, requestLocale, tr } from "../i18n";
+import { lmsg, requestLocale, storedTitle, tr } from "../i18n";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -65,7 +65,7 @@ export function mountBackup(app: Hono<HonoEnv>, deps: AppDeps) {
     for (const id of ids as string[]) {
       const [conv] = await database.db.select().from(conversations).where(eq(conversations.id, id)).limit(1);
       if (!conv) continue;
-      const title = conv.title ?? tr(c, "common.conversation");
+      const title = conv.title != null ? storedTitle(requestLocale(c), conv.title) : tr(c, "common.conversation");
       items.push({ id, title, markdown: branchToMarkdown(title, await loadBranch(database, id, conv.activeLeafId), requestLocale(c)) });
     }
     return c.json({ items });

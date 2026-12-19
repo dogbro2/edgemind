@@ -19,6 +19,7 @@ import { latestLeaf, pathTo, toTurns } from "@/lib/tree";
 import { modelLabel, useWorkspace } from "@/lib/workspace";
 import { makeAttach } from "@/lib/attach";
 import { getLocale, localeHeaders, t, translateText } from "@/i18n";
+import { storedText } from "../i18n/stored";
 
 interface ConvMeta {
   id: string;
@@ -716,7 +717,7 @@ export function ChatPage() {
               <FolderOpen className="h-4 w-4" />{project.name} /
             </Link>
           )}
-          <h1 className="truncate text-sm font-medium">{meta?.title ?? t("common.newChat")}</h1>
+          <h1 className="truncate text-sm font-medium">{storedText(meta?.title) ?? t("common.newChat")}</h1>
         </div>
         <NativeSelect className="h-8 w-auto max-w-56 text-xs" value={effectiveModelId ?? ""} onChange={(e) => changeModel(e.target.value)} aria-label={t("common.model")}>
           {!ws.models.length && <option value="">{t("chat.noModelsSetUp")}</option>}
@@ -779,7 +780,7 @@ export function ChatPage() {
                   <div className="divide-y rounded-lg border">
                     {projectConvs.map((c) => (
                       <Link key={c.id} to={`/c/${c.id}`} className="flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent">
-                        <span className="truncate">{c.title || t("common.untitledConversation")}</span>
+                        <span className="truncate">{storedText(c.title) || t("common.untitledConversation")}</span>
                         <span className="ml-auto shrink-0 text-xs text-muted-foreground">{new Date(c.updatedAt).toLocaleDateString(getLocale())}</span>
                       </Link>
                     ))}

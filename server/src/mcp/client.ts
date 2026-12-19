@@ -7,7 +7,7 @@
  * Server→client requests (sampling, elicitation, roots) are answered with "method not found"; pings with {}.
  */
 import { parseSse } from "../llm/sse";
-import { lmsg, LocalizedError, Msg } from "../i18n";
+import { lmsg, LocalizedError, Msg, pt, type Locale } from "../i18n";
 
 export const MCP_PROTOCOL_VERSION = "2025-06-18";
 export const SUPPORTED_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -335,15 +335,15 @@ export class McpClient {
 }
 
 /** Flatten a tools/call result into text for the model (images / audio summarized). */
-export function toolResultText(r: any): { text: string; isError: boolean; structured?: unknown } {
+export function toolResultText(r: any, locale?: Locale): { text: string; isError: boolean; structured?: unknown } {
   const parts: string[] = [];
   for (const c of Array.isArray(r?.content) ? r.content : []) {
     if (c?.type === "text") parts.push(String(c.text ?? ""));
-    else if (c?.type === "image" || c?.type === "audio") parts.push(`[${c.type}: ${c.mimeType ?? "binary"}，已省略]`);
-    else if (c?.type === "resource_link") parts.push(`[資源連結] ${c.name ?? ""} ${c.uri ?? ""}`.trim());
+    else if (c?.type === "image" || c?.type === "audio") parts.push(pt(locale, "prompt.mcp.client.omitted", { type: c.type, binary: c.mimeType ?? "binary" }));
+    else if (c?.type === "resource_link") parts.push(pt(locale, "prompt.mcp.client.resourceLink", { p0: c.name ?? "", uri: c.uri ?? "" }).trim());
     else if (c?.type === "resource") {
       const res = c.resource ?? {};
-      parts.push(typeof res.text === "string" ? `[資源 ${res.uri ?? ""}]\n${res.text}` : `[資源 ${res.uri ?? ""}：${res.mimeType ?? "binary"}，已省略]`);
+      parts.push(typeof res.text === "string" ? pt(locale, "prompt.mcp.client.resource", { uri: res.uri ?? "", text: res.text }) : pt(locale, "prompt.mcp.client.resourceOmitted", { uri: res.uri ?? "", binary: res.mimeType ?? "binary" }));
     }
   }
   const structured = r?.structuredContent;

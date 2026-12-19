@@ -11,15 +11,24 @@
  * `Accept-Language` is deliberately ignored: existing deployments must not change language because of a browser.
  * Background work (cron ticks, the console orchestrator, A2A peers…) has no UI header and uses the setting.
  *
- * Model-facing text (system prompts, tool descriptions and tool results) is NOT in this catalog and stays as is.
+ * Model-facing text (system prompts, tool descriptions, tool results and notices, transcript labels) lives in the
+ * parallel prompt catalogs ./prompts.zh-TW.ts / ./prompts.en.ts (ids `prompt.*`), merged into the same lookup. Its zh-TW
+ * text is byte-identical to what the server sent the model before; a run picks its language once (`runLocale`).
  */
 import type { Context } from "hono";
 import type { Database } from "../db/client";
 import zhTW from "./zh-TW";
 import en from "./en";
+import promptsZhTW from "./prompts.zh-TW";
+import promptsEn from "./prompts.en";
 
-export type MsgId = keyof typeof zhTW;
-export type Catalog = Record<MsgId, string>;
+/** Ids of UI / API messages (./zh-TW.ts). */
+export type UiMsgId = keyof typeof zhTW;
+/** Ids of model-facing text (./prompts.zh-TW.ts). */
+export type PromptId = keyof typeof promptsZhTW;
+export type MsgId = UiMsgId | PromptId;
+export type Catalog = Record<UiMsgId, string>;
+export type PromptCatalog = Record<PromptId, string>;
 
 export const LOCALES = ["zh-TW", "en"] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -29,7 +38,8 @@ export const LOCALE_SETTING = "ui_locale";
 /** Request header the web UI sends once the user has picked a language in this browser. */
 export const LOCALE_HEADER = "x-edgemind-locale";
 
-const catalogs: Record<Locale, Catalog> = { "zh-TW": zhTW, en };
+const zhAll: Record<MsgId, string> = { ...zhTW, ...promptsZhTW };
+const catalogs: Record<Locale, Record<MsgId, string>> = { "zh-TW": zhAll, en: { ...en, ...promptsEn } };
 
 /** "en", "en-US" → en; "zh-TW", "zh-Hant…" → zh-TW; anything else → null. */
 export function normalizeLocale(v: unknown): Locale | null {
@@ -89,14 +99,80 @@ function renderValue(locale: Locale, v: unknown): string {
 }
 
 /** Renders a catalog message. Missing in `locale` → zh-TW; unknown id → the id itself. `{name}` = String(param). */
-export function t(locale: Locale, id: MsgId, params?: MsgParams): string {
-  const text = catalogs[locale]?.[id] ?? zhTW[id] ?? id;
+export function t(locale: Locale | null | undefined, id: MsgId, params?: MsgParams): string {
+  locale ??= DEFAULT_LOCALE;
+  const text = catalogs[locale]?.[id] ?? zhAll[id] ?? id;
   if (!params || !text.includes("{")) return text;
   return text.replace(/\{([\w$]+)\}/g, (raw, name: string) => (name in params ? renderValue(locale, params[name]) : raw));
 }
 
 /** zh-TW rendering (the default text). For places that have no locale (yet) but should come from the catalog. */
 export const tz = (id: MsgId, params?: MsgParams) => t(DEFAULT_LOCALE, id, params);
+
+// ---- model-facing text ----
+
+/** `t` for prompt text (same function; a separate name so call sites read as model-facing and never clash with locals). */
+export const pt = t;
+
+/** zh-TW text of module-level prompt constants (tool descriptions…), remembered so `localizeStatic` can swap it later. */
+const statics = new Map<string, { id: MsgId; params?: MsgParams }>();
+
+/**
+ * A module-level prompt constant: returns the zh-TW text (so the value is exactly what it always was) and records it, so
+ * the same text can be rendered in another language where it is used (`localizeStatic`, `localizeToolDefs`).
+ */
+export function pz(id: MsgId, params?: MsgParams): string {
+  const s = t(DEFAULT_LOCALE, id, params);
+  if (!statics.has(s)) statics.set(s, { id, params });
+  return s;
+}
+
+/** `s` in `locale` when it is a recorded prompt constant (see `pz`); any other text (user / MCP data) is returned as is. */
+export function localizeStatic(locale: Locale, s: string): string {
+  if (locale === DEFAULT_LOCALE) return s;
+  const hit = statics.get(s);
+  return hit ? t(locale, hit.id, hit.params) : s;
+}
+
+/** A JSON schema with every `description` that is a recorded prompt constant rendered in `locale` (keys untouched). */
+export function localizeSchema<T>(locale: Locale, schema: T): T {
+  if (locale === DEFAULT_LOCALE || !schema || typeof schema !== "object") return schema;
+  if (Array.isArray(schema)) return schema.map((x) => localizeSchema(locale, x)) as T;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(schema as Record<string, unknown>)) {
+    out[k] = k === "description" && typeof v === "string" ? localizeStatic(locale, v) : localizeSchema(locale, v);
+  }
+  return out as T;
+}
+
+/**
+ * Text produced deep inside a layer that has no locale (the LLM clients), matched against the zh-TW templates of `ids`
+ * and re-rendered in `locale` with the captured parts. Unmatched text (provider messages…) is returned unchanged.
+ */
+export function localizeKnown(locale: Locale, text: string, ids: readonly MsgId[]): string {
+  if (locale === DEFAULT_LOCALE || !text) return text;
+  for (const id of ids) {
+    const zh = zhAll[id];
+    if (!zh) continue;
+    const names: string[] = [];
+    const re = new RegExp(
+      "^" + zh.split(/(\{[\w$]+\})/).map((p) => {
+        const m = /^\{([\w$]+)\}$/.exec(p);
+        if (m) {
+          names.push(m[1]);
+          return "([\\s\\S]*?)";
+        }
+        return p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      }).join("") + "$",
+    );
+    const hit = re.exec(text);
+    if (!hit) continue;
+    const params: MsgParams = {};
+    names.forEach((n, i) => (params[n] = hit[i + 1]));
+    return t(locale, id, params);
+  }
+  return text;
+}
 
 /** Text of a string / Msg in `locale`. */
 export function render(locale: Locale, m: string | Msg): string {
@@ -177,3 +253,15 @@ export function requestLocale(c: AnyCtx): Locale {
 
 /** Catalog text in the request's language. */
 export const tr = (c: AnyCtx, id: MsgId, params?: MsgParams) => t(requestLocale(c), id, params);
+
+// ---- stored system-generated text ----
+
+/** Default titles / title prefixes the server writes into `conversations.title` (zh-TW in older versions). */
+const STORED_TITLE_IDS: readonly MsgId[] = ["chat.newChat", "chat.scheduledTask", "agentApi.remoteConsole", "schedules.schedule", "console.task", "console.group"];
+
+/**
+ * A stored conversation title shown in `locale` when it is one of the server's own defaults (e.g. `新對話`,
+ * `[排程] 名稱`) — for exports rendered on the server. The database row is never changed; user-typed titles and the
+ * user's text inside a prefix are kept as is. zh-TW: unchanged.
+ */
+export const storedTitle = (locale: Locale, title: string): string => localizeKnown(locale, title, STORED_TITLE_IDS);

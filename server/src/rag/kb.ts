@@ -20,7 +20,7 @@ import { ensureVectorIndex, nearestSql, toVectorLiteral } from "../db/vector";
 import { decryptSecret } from "../lib/crypto";
 import { toTsqueryLiteral } from "../lib/textsearch";
 import { embedTexts, rerankDocuments, type AiBinding, type ProbeTarget } from "../providers/probe";
-import { DEFAULT_LOCALE, lmsg, type Locale, LocalizedError, t } from "../i18n";
+import { DEFAULT_LOCALE, lmsg, type Locale, LocalizedError, t, pt } from "../i18n";
 
 export type Collection = typeof kbCollections.$inferSelect;
 
@@ -231,7 +231,7 @@ export async function searchCollections(d: KbDeps, cols: Collection[], query: st
       vecHits.push(...rows.map((r) => ({ id: r.id, distance: Number(r.distance) })));
       modes.add("vector");
     } catch (e) {
-      notes.push(t(o.locale ?? DEFAULT_LOCALE, "kb.vectorSearchFailedUsingFull", { a: g.map((x) => x.name).join("、"), e }));
+      notes.push(t(o.locale ?? DEFAULT_LOCALE, "kb.vectorSearchFailedUsingFull", { a: g.map((x) => x.name).join(pt((o.locale ?? DEFAULT_LOCALE), "prompt.common.sep")), e }));
     }
   }
   if (vecHits.length) lists.push({ kind: "vector", ids: vecHits.sort((a, b) => a.distance - b.distance).slice(0, cand).map((h) => h.id) });
@@ -290,7 +290,7 @@ export async function searchCollections(d: KbDeps, cols: Collection[], query: st
       documentId: r.c.documentId,
       collectionId: r.c.collectionId,
       collection: colName.get(r.c.collectionId) ?? "",
-      source: r.docName ?? "（未知文件）",
+      source: r.docName ?? pt((o.locale ?? DEFAULT_LOCALE), "prompt.rag.kb.unknownDocument"),
       chunkIndex: r.c.chunkIndex,
       content: r.c.content,
       metadata: r.c.metadata ?? null,

@@ -21,6 +21,7 @@ import { FileManager } from "@/components/FileManager";
 import { api } from "@/lib/api";
 import { modelLabel, useWorkspace } from "@/lib/workspace";
 import { getLocale, t, translateText } from "@/i18n";
+import { storedText } from "../i18n/stored";
 
 export function ProjectPage() {
   const [search, setSearch] = useSearchParams();
@@ -106,7 +107,7 @@ export function ProjectPage() {
                 <div key={c.id} className="group flex items-center gap-2 px-4 py-3 text-sm hover:bg-accent">
                   <Link to={`/c/${c.id}`} className="flex min-w-0 flex-1 items-center gap-2">
                     {c.pinned ? <Pin className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> : <MessageSquare className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
-                    <span className="truncate">{c.title || t("common.untitledConversation")}</span>
+                    <span className="truncate">{storedText(c.title) || t("common.untitledConversation")}</span>
                     {i === 0 && <span className="shrink-0 rounded bg-muted px-1.5 text-[11px] text-muted-foreground">{t("project.latest")}</span>}
                     <span className="ml-auto shrink-0 text-xs text-muted-foreground">{new Date(c.updatedAt).toLocaleString(getLocale())}</span>
                   </Link>
@@ -184,7 +185,7 @@ function AddConversationsDialog({ open, onOpenChange, project }: { open: boolean
           {shown.map((c) => (
             <label key={c.id} className="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-accent">
               <input type="checkbox" checked={picked.has(c.id)} onChange={(e) => setPicked((cur) => { const n = new Set(cur); if (e.target.checked) n.add(c.id); else n.delete(c.id); return n; })} />
-              <span className="min-w-0 flex-1 truncate">{c.title || t("common.untitledConversation")}</span>
+              <span className="min-w-0 flex-1 truncate">{storedText(c.title) || t("common.untitledConversation")}</span>
               <span className="shrink-0 text-xs text-muted-foreground">{new Date(c.updatedAt).toLocaleDateString(getLocale())}</span>
             </label>
           ))}

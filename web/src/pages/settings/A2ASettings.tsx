@@ -10,6 +10,7 @@ import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { useWorkspace } from "@/lib/workspace";
 import { getLocale, t } from "@/i18n";
+import { storedText } from "../../i18n/stored";
 
 interface TokenDTO { id: string; name: string; preview: string; lastUsedAt: string | null; createdAt: string }
 interface A2ASettingsDTO {
@@ -49,7 +50,7 @@ export function A2ASection() {
     }
   }
   async function revoke(token: TokenDTO) {
-    if (!window.confirm(t("a2a.revokeClientsUsingItWill", { name: token.name }))) return;
+    if (!window.confirm(t("a2a.revokeClientsUsingItWill", { name: storedText(token.name, "tokenName") }))) return;
     try { await api(`/settings/a2a/tokens/${token.id}`, { method: "DELETE" }); load(); } catch (e) { toast.error((e as Error).message); }
   }
   if (!s) return <Loader2 className="h-4 w-4 animate-spin" />;
@@ -136,7 +137,7 @@ export function A2ASection() {
               {tokens.map((token) => (
                 <li key={token.id} className="flex items-center gap-3 p-3 text-sm">
                   <div className="min-w-0 flex-1">
-                    <div className="font-medium">{token.name} <span className="font-mono text-xs text-muted-foreground">{token.preview}</span></div>
+                    <div className="font-medium">{storedText(token.name, "tokenName")} <span className="font-mono text-xs text-muted-foreground">{token.preview}</span></div>
                     <div className="text-xs text-muted-foreground">{t("a2a.createdLastUsed", { v: fmt(token.createdAt), v2: fmt(token.lastUsedAt) })}</div>
                   </div>
                   <Button size="icon" variant="ghost" className="text-destructive" aria-label={t("a2a.revoke")} onClick={() => revoke(token)}><Trash2 /></Button>

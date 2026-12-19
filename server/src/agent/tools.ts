@@ -20,6 +20,7 @@ import { subagentTool } from "../tools/subagent";
 import { agentTools } from "../tools/agents";
 import type { ResolvedModel } from "../llm";
 import type { AiBinding } from "../providers/probe";
+import { LocalizedError, lmsg, localizeSchema, localizeStatic, pz, type Locale } from "../i18n";
 
 export interface ToolContext {
   runId: string;
@@ -41,6 +42,8 @@ export interface ToolContext {
   registry?: ToolRegistry;
   /** Epoch ms after which the segment aborts in-flight work (undefined = no hard deadline). */
   deadline?: number;
+  /** Language of the run's model-facing text (tool results / notes); absent = zh-TW. See docs/i18n.md. */
+  locale?: Locale;
 }
 
 /** Thrown by a tool that cannot finish before the segment deadline: the loop pauses and runs it in the next segment. */
@@ -137,8 +140,10 @@ export class ToolRegistry {
   }
 
   /** Tool definitions for the model, filtered (e.g. plan mode → read tools only). */
-  defs(filter: (t: Tool) => boolean = () => true): ToolDef[] {
-    return this.list().filter(filter).map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
+  defs(filter: (t: Tool) => boolean = () => true, locale?: Locale): ToolDef[] {
+    // zh-TW (default): the objects exactly as before. Other locales: descriptions swapped, names / schema keys untouched.
+    if (!locale || locale === "zh-TW") return this.list().filter(filter).map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
+    return this.list().filter(filter).map((t) => ({ name: t.name, description: localizeStatic(locale, t.description), parameters: localizeSchema(locale, t.parameters) }));
   }
 }
 
@@ -146,8 +151,8 @@ export class ToolRegistry {
 
 export const echoTool: Tool = {
   name: "echo",
-  description: "回傳輸入的文字（測試用）。",
-  parameters: { type: "object", properties: { text: { type: "string", description: "要回傳的文字" } }, required: ["text"] },
+  description: pz("prompt.agent.tools.returnTheInputTextFor"),
+  parameters: { type: "object", properties: { text: { type: "string", description: pz("prompt.agent.tools.theTextToReturn") } }, required: ["text"] },
   risk: "read",
   async execute(args) {
     return { text: String(args?.text ?? "") };
@@ -156,8 +161,8 @@ export const echoTool: Tool = {
 
 export const getTimeTool: Tool = {
   name: "get_time",
-  description: "取得目前時間（ISO 8601），可指定 IANA 時區，例如 Asia/Taipei。",
-  parameters: { type: "object", properties: { tz: { type: "string", description: "IANA 時區" } } },
+  description: pz("prompt.agent.tools.getTheCurrentTimeIso"),
+  parameters: { type: "object", properties: { tz: { type: "string", description: pz("prompt.agent.tools.ianaTimeZone") } } },
   risk: "read",
   async execute(args) {
     const tz = typeof args?.tz === "string" && args.tz ? args.tz : "UTC";
@@ -166,7 +171,7 @@ export const getTimeTool: Tool = {
     try {
       local = new Intl.DateTimeFormat("sv-SE", { timeZone: tz, dateStyle: "short", timeStyle: "medium" }).format(now);
     } catch {
-      throw new Error(`未知的時區：${tz}`);
+      throw new LocalizedError(lmsg("prompt.agent.tools.unknownTimeZone", { tz }));
     }
     return { iso: now.toISOString(), timeZone: tz, local };
   },

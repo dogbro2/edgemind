@@ -2,6 +2,8 @@
 
 ## 未發布
 
+- **送給模型的提示與已存的系統標題（i18n 第三階段）**：系統提示、工具說明／參數說明、工具結果中的固定文字與標題生成提示移進伺服器目錄（`prompt.*`），每次執行依請求語言渲染（`X-EdgeMind-Locale` 標頭 → 部署設定 `ui_locale` → zh-TW，記在 run 的 checkpoint，背景續跑／排程／A2A 沿用）；zh-TW 與先前**逐字相同**（新增 prompt-identity 測試）。`GET /api/tools` 的工具說明也依請求語言輸出。資料庫裡系統產生的標題（「新對話」、`[排程]`／`[任務]`／`[群組]` 前綴、預設 token 名稱）不改寫、沒有 migration，只在英文介面顯示時翻譯；zh-TW 不變。內建 Skill 的 SKILL.md 內文仍是正體中文。`check:i18n --server` 的模型清單更新為只剩 SKILL.md 內文。英文提示只用 mock LLM 測過，尚未以真實模型測試。
+
 - **伺服器端語言（i18n）**：API 的錯誤／狀態訊息與伺服器寫入的文字（預設對話標題、`[排程]`／`[任務]`／`[群組]` 前綴、匯出 Markdown 標籤、排程說明…）改由 `server/src/i18n/{zh-TW,en}.ts`（約 560 個 id）產生。請求語言：`X-EdgeMind-Locale` 標頭（介面選過語言才送）→ 部署設定 `ui_locale` → zh-TW；不讀 `Accept-Language`。新增 `GET／PUT /api/settings/locale`，設定存在既有 `settings` 資料表（新的一列，**沒有 migration**）。沒選過語言的部署，API 回應與先前逐字相同；拋出的錯誤 `.message` 仍是 zh-TW（日誌、工具結果、送給模型的內容不變）；A2A、Agent API、排程等沒有介面標頭的呼叫跟隨部署設定。備份「取代」確認接受「清除並還原」以及目前語言的片語（英文 `ERASE AND RESTORE`）。已用舊版資料庫實測升級：既有登入、A2A／Agent API token、排程 token、清單與錯誤回應都不受影響。docs/i18n.md 說明如何為介面與伺服器新增語言。
 
 - **介面語言（i18n）：正體中文（預設）＋ English**：設定 → 外觀新增「語言」，選擇存在瀏覽器的 `localStorage`（`em-locale`），切換後重新載入頁面；沒有選過的瀏覽器一律是正體中文（不依 `navigator.language` 自動切換），既有部署外觀不變。前端新增極小的自寫 i18n（`web/src/i18n`：`t()`、`{name}` 參數、ICU 子集複數、缺字退回 zh-TW、英文字典延遲載入、`<html lang>` 與日期格式跟著語言），把 `web/src` 約 900 個介面字串移到 `locales/zh-TW.ts` 與 `locales/en.ts`（英文字典以型別強制與 zh-TW 的 key 一致）。API 回傳的正體中文訊息與 `@edgemind/shared` 的標籤在前端依原文翻譯（`locales/en.server.ts`，查不到時照原文顯示）；伺服器、資料庫結構與 migration 都沒有改動，寫入資料庫的預設標題與送給模型的提示維持正體中文。新增 `npm run check:i18n`（列出 `web/src` 殘留的中文，`--server` 另列沒有英文對照的 API 訊息）、web 的單元測試（`npm test` 會一併執行）與 docs/i18n.md（如何新增語言）。

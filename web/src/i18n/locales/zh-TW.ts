@@ -923,6 +923,17 @@ const zhTW = {
   "usage.todayThisMonth": "今日 {v}・本月 {v2}。",
   "usage.unlimited": "不限",
   "usage.warningRatio": "警告比例（%）",
+  // ---- system-generated text stored by the server (titles, token names, KB placeholders): its exact zh-TW wording,
+  // matched at render time by i18n/stored.ts (never rewritten in the database) ----
+  "stored.newChat": "新對話",
+  "stored.scheduledTask": "排程任務",
+  "stored.scheduleTitle": "[排程] {name}",
+  "stored.taskTitle": "[任務] {title}",
+  "stored.groupTitle": "[群組] {title} · {name}",
+  "stored.remoteConsole": "[遠端] 主控臺",
+  "stored.a2aClient": "A2A 用戶端",
+  "stored.consoleToken": "主控臺",
+  "stored.imagePlaceholder": "[圖片：{alt}]",
 } as const;
 
 export default zhTW;

@@ -10,7 +10,7 @@ import { decryptSecret, encryptSecret } from "../lib/crypto";
 import type { Tool } from "../agent/tools";
 import { McpAuthRequired, McpClient, McpError, toolResultText, type McpTransport } from "./client";
 import { refreshTokens, tokenFresh, type OAuthState } from "./oauth";
-import { lmsg, tz } from "../i18n";
+import { lmsg, tz, pt, type Locale } from "../i18n";
 
 export type McpServerRow = typeof mcpServers.$inferSelect;
 export type McpToolRow = typeof mcpTools.$inferSelect;
@@ -190,8 +190,8 @@ export async function availableMcp(database: Database, projectId: string | null)
   return rows.filter((r) => r.server.toolPrefix && (allowed === null || allowed.includes(r.server.id)));
 }
 
-export function mcpTool(server: McpServerRow, tool: McpToolRow): Tool {
-  const desc = `[MCP: ${server.name}] ${tool.title && tool.title !== tool.name ? `${tool.title}。` : ""}${tool.description ?? ""}`.slice(0, 2000);
+export function mcpTool(server: McpServerRow, tool: McpToolRow, locale?: Locale): Tool {
+  const desc = `[MCP: ${server.name}] ${tool.title && tool.title !== tool.name ? pt(locale, "prompt.mcp.service.sep", { title: tool.title }) : ""}${tool.description ?? ""}`.slice(0, 2000);
   return {
     name: mcpToolName(server.toolPrefix!, tool.name),
     description: desc,
@@ -200,15 +200,15 @@ export function mcpTool(server: McpServerRow, tool: McpToolRow): Tool {
     async execute(args, ctx) {
       const fresh = (await ctx.database.db.select().from(mcpServers).where(eq(mcpServers.id, server.id)).limit(1))[0] ?? server;
       const r = await withClient(ctx.database, ctx.encKey, ctx.fetch, fresh, (c) => c.callTool(tool.name, args ?? {}), { signal: ctx.signal, timeoutMs: 50_000 });
-      const out = toolResultText(r);
-      if (out.isError) throw new Error(out.text || "MCP 工具回報錯誤");
-      return out.text || "（MCP 工具沒有回傳內容）";
+      const out = toolResultText(r, ctx.locale);
+      if (out.isError) throw new Error(out.text || pt(ctx.locale, "prompt.mcp.service.theMcpToolReportedAn"));
+      return out.text || pt(ctx.locale, "prompt.mcp.service.theMcpToolReturnedNo");
     },
   };
 }
 
-export async function buildMcpTools(database: Database, projectId: string | null): Promise<Tool[]> {
-  return (await availableMcp(database, projectId)).map(({ server, tool }) => mcpTool(server, tool));
+export async function buildMcpTools(database: Database, projectId: string | null, locale?: Locale): Promise<Tool[]> {
+  return (await availableMcp(database, projectId)).map(({ server, tool }) => mcpTool(server, tool, locale));
 }
 
 /** Risk of MCP tools by model-facing name (approval cards). */

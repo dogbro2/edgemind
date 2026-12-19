@@ -16,6 +16,7 @@ import { api } from "@/lib/api";
 import { KB_ACCEPT, parseAndChunk } from "@/lib/kbparse";
 import { uploadWithTicket } from "@/lib/upload";
 import { t, translateText } from "@/i18n";
+import { storedContent } from "../i18n/stored";
 
 const fmtSize = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 ** 2).toFixed(1)} MB`);
 const STATUS: Record<string, { label: string; variant: "secondary" | "success" | "destructive" | "outline" }> = {
@@ -362,7 +363,7 @@ function SearchBox({ col }: { col: KbCollectionDTO }) {
                 <span>{t("kb.score", { score: h.score })}</span>
                 <span>{h.via.join(" + ")}</span>
               </div>
-              <div className="line-clamp-4 whitespace-pre-wrap">{h.content}</div>
+              <div className="line-clamp-4 whitespace-pre-wrap">{storedContent(h.content)}</div>
             </div>
           ))}
         </div>
@@ -392,7 +393,7 @@ function ChunkViewer({ doc, onClose }: { doc: KbDocumentDTO; onClose(): void }) 
                 {c.metadata?.page !== undefined && <span>{t("kb.page", { v: String(c.metadata.page) })}</span>}
                 <Badge variant={c.embedded ? "success" : "outline"}>{c.embedded ? t("kb.embedded") : t("kb.notEmbedded")}</Badge>
               </div>
-              <div className="whitespace-pre-wrap break-words">{c.content}</div>
+              <div className="whitespace-pre-wrap break-words">{storedContent(c.content)}</div>
             </div>
           ))}
         </div>

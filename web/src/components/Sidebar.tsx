@@ -15,6 +15,7 @@ import { useInstallPrompt } from "@/lib/pwa";
 import { useWorkspace } from "@/lib/workspace";
 import { cn } from "@/lib/utils";
 import { t } from "@/i18n";
+import { storedText } from "../i18n/stored";
 
 export function Sidebar({ onLogout, onNavigate }: { onLogout(): void; onNavigate?(): void }) {
   const ws = useWorkspace();
@@ -120,7 +121,7 @@ export function Sidebar({ onLogout, onNavigate }: { onLogout(): void; onNavigate
           <Section title={t("sidebar.searchResults", { resultsCount: results.length })}>
             {results.map((c) => (
               <Link key={c.id} to={`/c/${c.id}`} onClick={onNavigate} className="block rounded-md px-2 py-1.5 text-sm hover:bg-accent">
-                <div className="truncate font-medium">{c.title || t("common.untitledConversation")}</div>
+                <div className="truncate font-medium">{storedText(c.title) || t("common.untitledConversation")}</div>
                 {c.snippet && <div className="line-clamp-2 text-xs text-muted-foreground">{c.snippet}</div>}
               </Link>
             ))}
@@ -206,7 +207,7 @@ function ProjectItem({ p, convs, open, activeId, pageActive, onToggle, onOpen, o
         <button className="rounded p-1 pl-1.5 text-muted-foreground hover:text-foreground" onClick={onToggle} aria-label={open ? t("sidebar.collapse", { name: p.name }) : t("sidebar.expand", { name: p.name })} aria-expanded={open}>
           {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
         </button>
-        <button className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pr-1 text-left text-sm" onClick={onOpen} title={convs.length ? t("sidebar.continue", { v: convs[0].title || t("common.untitledConversation") }) : t("sidebar.openProject")}>
+        <button className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pr-1 text-left text-sm" onClick={onOpen} title={convs.length ? t("sidebar.continue", { v: storedText(convs[0].title) || t("common.untitledConversation") }) : t("sidebar.openProject")}>
           <FolderOpen className="h-4 w-4 shrink-0 text-muted-foreground" />
           <span className={cn("truncate", pageActive && "font-medium")}>{p.name}</span>
         </button>
@@ -275,7 +276,7 @@ function ConversationItem({ c, active, onNavigate }: { c: ConversationDTO; activ
     <div className={cn("group flex items-center rounded-md hover:bg-accent", active && "bg-accent")}>
       <Link to={`/c/${c.id}`} onClick={onNavigate} className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-sm">
         {c.pinned && <Pin className="h-3 w-3 shrink-0 text-muted-foreground" />}
-        <span className={cn("truncate", active && "font-medium")}>{c.title || t("common.untitledConversation")}</span>
+        <span className={cn("truncate", active && "font-medium")}>{storedText(c.title) || t("common.untitledConversation")}</span>
       </Link>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -309,7 +310,7 @@ function ConversationItem({ c, active, onNavigate }: { c: ConversationDTO; activ
       <Dialog open={move} onOpenChange={setMove}>
         <DialogContent>
           <DialogHeader><DialogTitle>{t("sidebar.moveToProject2")}</DialogTitle></DialogHeader>
-          <p className="text-sm text-muted-foreground">{t("sidebar.moveDescription", { title: c.title || t("common.untitledConversation") })}</p>
+          <p className="text-sm text-muted-foreground">{t("sidebar.moveDescription", { title: storedText(c.title) || t("common.untitledConversation") })}</p>
           <NativeSelect value={target} onChange={(e) => setTarget(e.target.value)} aria-label={t("sidebar.targetProject")}>
             <option value="">{t("sidebar.noProject")}</option>
             {ws.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
