@@ -6,6 +6,7 @@
  */
 import type { BackupKdf } from "../../../shared/src/index";
 import { b64decode, b64encode, PBKDF2_ITERATIONS, randomBytes } from "../lib/crypto";
+import { LocalizedError, lmsg } from "../i18n";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -48,7 +49,7 @@ export async function backupEncrypt(plaintext: string, key: CryptoKey, aad: stri
 
 export async function backupDecrypt(payload: string, key: CryptoKey, aad: string): Promise<string> {
   const [v, iv, ct] = String(payload).split(".");
-  if (v !== "bk1" || !iv || !ct) throw new Error("備份中的密鑰格式不符");
+  if (v !== "bk1" || !iv || !ct) throw new LocalizedError(lmsg("backup.aSecretInTheBackup"));
   const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64decode(iv) as BufferSource, additionalData: enc.encode(aad) }, key, b64decode(ct) as BufferSource);
   return dec.decode(pt);
 }

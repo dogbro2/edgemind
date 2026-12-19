@@ -6,6 +6,7 @@
  * older schema restores into a newer one.
  */
 import type { BackupOptions } from "../../../shared/src/index";
+import { lmsg } from "../i18n";
 
 export interface RefSpec {
   col: string;
@@ -118,14 +119,14 @@ export const RUN_STATE_TABLES = ["tool_approvals", "run_steps", "runs", "group_t
 
 /** Never part of a backup. */
 export const EXCLUDED = [
-  "users（密碼雜湊）",
-  "sessions、login_attempts（登入狀態）",
-  "runs、run_steps、tool_approvals、group_turns（執行中狀態；對話內容在 messages、group_messages）",
-  "audit_logs（稽核紀錄）",
-  "api_tokens（A2A／EdgeMind Agent API 存取 token，只存雜湊；還原後請重新產生）",
-  "kb_chunks.embedding（向量；還原後重新建立索引）",
-  "mcp_servers.session_id、oauth_state（連線暫存）",
-  `settings：${DEPLOYMENT_SETTINGS.join("、")}（部署專屬）`,
+  lmsg("backup.usersPasswordHash"),
+  lmsg("backup.sessionsLoginAttemptsSignIn"),
+  lmsg("backup.runsRunStepsToolApprovals"),
+  lmsg("backup.auditLogsAuditLog"),
+  lmsg("backup.apiTokensA2aEdgemindAgent"),
+  lmsg("backup.kbChunksEmbeddingVectorsRe"),
+  lmsg("backup.mcpServersSessionIdOauth"),
+  lmsg("backup.settingsDeploymentSpecific", { keys: DEPLOYMENT_SETTINGS.join("、") }),
 ];
 
 /** Settings holding encrypted values, and the AAD each is bound to. */

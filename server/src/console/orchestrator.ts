@@ -23,6 +23,7 @@ import { helperModel } from "../memory";
 import { recordLlmUsage } from "../usage";
 import { isTerminal, localRunner, type AgentRow, type Runner, type RunState } from "./runners";
 import type { ChatApi } from "../routes/chat";
+import { deploymentLocale, errorText, lmsg, LocalizedError, requestLocale, tr, pt, type Locale } from "../i18n";
 
 export const TASK_LEASE_SEC = 60;
 export const TURN_LEASE_SEC = 90;
@@ -38,7 +39,7 @@ type TaskRow = typeof agentTasks.$inferSelect;
 type TurnRow = typeof groupTurns.$inferSelect;
 type GroupRow = typeof groupChats.$inferSelect;
 
-const cap = (s: string, n = RESULT_CAP) => (s.length > n ? `${s.slice(0, n)}\n…（已截斷）` : s);
+const cap = (s: string, n = RESULT_CAP, locale?: Locale) => (s.length > n ? pt(locale, "prompt.console.orchestrator.truncated", { p0: s.slice(0, n) }) : s);
 
 export interface OrchestratorDeps {
   chat: ChatApi;
@@ -55,7 +56,7 @@ export class Orchestrator {
 
   runnerFor(agent: AgentRow): Runner {
     if (agent.kind === "remote") {
-      if (!this.deps.remote) throw new Error("這個部署不支援遠端 Agent");
+      if (!this.deps.remote) throw new LocalizedError(lmsg("console.thisDeploymentDoesntSupportRemote"));
       return this.deps.remote;
     }
     return this.local;
@@ -101,6 +102,8 @@ export class Orchestrator {
 
   /** Mirror the state of running tasks' runs; finished runs become done / failed with their result. */
   async syncTasks(c: Ctx): Promise<void> {
+    // background work: the deployment language (zh-TW unless one was chosen in Settings)
+    const locale = await deploymentLocale(c.get("database"));
     const database = c.get("database");
     const db = database.db;
     const rows = await db.select().from(agentTasks).where(inArray(agentTasks.status, ["running", "waiting_approval"])).limit(200);
@@ -114,7 +117,7 @@ export class Orchestrator {
         st = await this.runnerFor(agent).state(c, agent, runId);
       } catch (e) {
         // Remote deployment unreachable: keep waiting (the next pass retries), but show why.
-        await db.update(agentTasks).set({ error: `無法取得執行狀態：${(e as Error).message}`, updatedAt: new Date() }).where(eq(agentTasks.id, t.id));
+        await db.update(agentTasks).set({ error: tr(c, "console.couldntGetTheRunStatus", { error: e }), updatedAt: new Date() }).where(eq(agentTasks.id, t.id));
         continue;
       }
       const guard = and(eq(agentTasks.id, t.id), inArray(agentTasks.status, ["running", "waiting_approval"]));
@@ -122,8 +125,8 @@ export class Orchestrator {
         const ok = st.status === "completed";
         await db.update(agentTasks).set({
           status: ok ? "done" : "failed",
-          result: st.finalText ?? (ok ? "（沒有文字結果）" : null),
-          error: ok ? null : st.status === "stopped" ? "執行已停止" : (st.error ?? "執行失敗"),
+          result: st.finalText ?? (ok ? pt(locale, "prompt.console.orchestrator.noTextResult") : null),
+          error: ok ? null : st.status === "stopped" ? tr(c, "console.theRunWasStopped") : (st.error ?? tr(c, "common.runFailed")),
           finishedAt: new Date(), updatedAt: new Date(),
         }).where(guard);
       } else {
@@ -139,6 +142,8 @@ export class Orchestrator {
 
   /** Start queued tasks whose dependencies are done, within each agent's concurrency cap. */
   async dispatchTasks(c: Ctx): Promise<void> {
+    // background work: the deployment language (zh-TW unless one was chosen in Settings)
+    const locale = await deploymentLocale(c.get("database"));
     const database = c.get("database");
     const db = database.db;
     const claimed = await database.query<{ id: string }>(
@@ -161,7 +166,7 @@ export class Orchestrator {
         const deps = t.dependsOn.length ? await db.select().from(agentTasks).where(inArray(agentTasks.id, t.dependsOn)) : [];
         const broken = deps.filter((d) => d.status === "failed" || d.status === "cancelled");
         if (broken.length || deps.length < t.dependsOn.length) {
-          await fail(`前置任務未完成：${broken.map((d) => d.title).join("、") || "前置任務已刪除"}`);
+          await fail(tr(c, "console.prerequisiteTasksDidntComplete", { title: broken.map((d) => d.title).join(pt(locale, "prompt.common.sep")) || tr(c, "console.prerequisiteTasksWereDeleted") }));
           continue;
         }
         if (deps.some((d) => d.status !== "done")) {
@@ -170,7 +175,7 @@ export class Orchestrator {
         }
         const [agent] = await db.select().from(agents).where(eq(agents.id, t.agentId)).limit(1);
         if (!agent) {
-          await fail("找不到指派的 Agent");
+          await fail(tr(c, "console.theAssignedAgentWasntFound"));
           continue;
         }
         if (!agent.enabled) {
@@ -184,8 +189,8 @@ export class Orchestrator {
           await release();
           continue;
         }
-        const prompt = taskPrompt(agent, t, deps);
-        const r = await this.runnerFor(agent).start(c, agent, { prompt, title: `[任務] ${t.title}`, origin: "console-task" });
+        const prompt = taskPrompt(agent, t, deps, locale);
+        const r = await this.runnerFor(agent).start(c, agent, { prompt, title: tr(c, "console.task", { title: t.title }), origin: "console-task" });
         if ("busy" in r) {
           await release();
           continue;
@@ -196,13 +201,15 @@ export class Orchestrator {
         await db.update(agentTasks).set({ status: "running", ...ids, startedAt: new Date(), leaseUntil: null, error: null, updatedAt: new Date() } as Partial<TaskRow>)
           .where(and(eq(agentTasks.id, id), eq(agentTasks.status, "queued")));
       } catch (e) {
-        await fail(`無法啟動：${(e as Error).message}`);
+        await fail(tr(c, "console.couldntStart", { error: e }));
       }
     }
   }
 
   /** Report finished delegate_task batches back to the conversation that created them (as its next turn). */
   async notifyParents(c: Ctx): Promise<void> {
+    // background work: the deployment language (zh-TW unless one was chosen in Settings)
+    const locale = await deploymentLocale(c.get("database"));
     const database = c.get("database");
     const db = database.db;
     const batches = await database.query<{ created_by_run_id: string }>(
@@ -228,12 +235,12 @@ export class Orchestrator {
       if (!convId) continue;
       const names = await agentNames(database, tasks.map((t) => t.agentId));
       const report = [
-        `【主控臺回報】你先前派發的 ${tasks.length} 個任務已全部結束：`,
+        pt(locale, "prompt.console.orchestrator.consoleReportAllTasksYou", { tasks: tasks.length }),
         ...tasks.map((t, i) => [
-          `\n### ${i + 1}. ${t.title}（${names.get(t.agentId) ?? "Agent"}）— ${t.status === "done" ? "完成" : t.status === "cancelled" ? "已取消" : "失敗"}`,
-          t.status === "done" ? cap(t.result ?? "") : `錯誤：${t.error ?? "未知"}`,
+          pt(locale, "prompt.console.orchestrator.sep", { p0: i + 1, title: t.title, Agent: names.get(t.agentId) ?? "Agent", cancelled: t.status === "done" ? pt(locale, "prompt.console.orchestrator.done") : t.status === "cancelled" ? pt(locale, "prompt.console.orchestrator.cancelled") : pt(locale, "prompt.console.orchestrator.failed") }),
+          t.status === "done" ? cap(t.result ?? "", undefined, locale) : pt(locale, "prompt.common.error", { error: t.error ?? pt(locale, "prompt.common.unknown") }),
         ].join("\n")),
-        "\n請根據以上結果繼續原本的工作，並向使用者整理回覆。",
+        pt(locale, "prompt.console.orchestrator.continueYourOriginalWorkBased"),
       ].join("\n");
       try {
         const r = await this.deps.chat.startTurn(c, { conversationId: convId, prompt: report });
@@ -263,7 +270,7 @@ export class Orchestrator {
       try {
         await this.advanceTurn(c, id);
       } catch (e) {
-        await database.db.update(groupTurns).set({ status: "failed", error: (e as Error).message, leaseUntil: null, updatedAt: new Date() }).where(eq(groupTurns.id, id));
+        await database.db.update(groupTurns).set({ status: "failed", error: errorText(requestLocale(c), e), leaseUntil: null, updatedAt: new Date() }).where(eq(groupTurns.id, id));
       }
     }
   }
@@ -297,7 +304,7 @@ export class Orchestrator {
           });
           for (const m of mentionedMembers(st.finalText, members)) if (m.id !== agent.id && !queue.includes(m.id)) queue.push(m.id);
         } else if (st.status !== "completed") {
-          await db.insert(groupMessages).values({ groupId: group.id, senderType: "system", agentId: agent.id, text: `${agent.name} 沒有完成回覆（${st.status === "stopped" ? "已停止" : st.error ?? "執行失敗"}）` });
+          await db.insert(groupMessages).values({ groupId: group.id, senderType: "system", agentId: agent.id, text: tr(c, "console.didntFinishReplying", { name: agent.name, error: st.status === "stopped" ? tr(c, "console.stopped") : st.error ?? tr(c, "common.runFailed") }) });
         }
         await db.update(groupTurns).set({ queue, currentAgentId: null, currentRunId: null, currentStartedAt: null, updatedAt: new Date() }).where(eq(groupTurns.id, turn.id));
         continue;
@@ -340,6 +347,8 @@ export class Orchestrator {
 
   /** Feed the agent what it has not seen and start its turn. Null when its thread is busy. */
   private async startSpeaker(c: Ctx, group: GroupRow, members: AgentRow[], agent: AgentRow): Promise<{ runId: string; cutoff: Date } | null> {
+    // background work: the deployment language (zh-TW unless one was chosen in Settings)
+    const locale = await deploymentLocale(c.get("database"));
     const database = c.get("database");
     const db = database.db;
     const sess = await this.session(database, group.id, agent.id);
@@ -349,9 +358,9 @@ export class Orchestrator {
     if (sess.seenUntil) conds.push(gt(groupMessages.createdAt, sess.seenUntil));
     const unseen = (await db.select().from(groupMessages).where(and(...conds)).orderBy(desc(groupMessages.createdAt)).limit(GROUP_WINDOW)).reverse();
     const names = new Map(members.map((m) => [m.id, m.name]));
-    const prompt = groupPrompt(group, members, agent, unseen.map((m) => ({ who: m.senderType === "user" ? "使用者" : m.senderType === "system" ? "系統" : names.get(m.agentId ?? "") ?? "Agent", text: m.text })), !sess.conversationId);
+    const prompt = groupPrompt(group, members, agent, unseen.map((m) => ({ who: m.senderType === "user" ? pt(locale, "prompt.common.user") : m.senderType === "system" ? pt(locale, "prompt.console.orchestrator.system") : names.get(m.agentId ?? "") ?? "Agent", text: m.text })), !sess.conversationId, locale);
     const r = await this.runnerFor(agent).start(c, agent, {
-      prompt, title: `[群組] ${group.title} · ${agent.name}`, conversationId: sess.conversationId, origin: "console-group",
+      prompt, title: tr(c, "console.group", { title: group.title, name: agent.name }), conversationId: sess.conversationId, origin: "console-group",
     });
     if ("busy" in r) return null;
     await db.update(groupSessions).set({ conversationId: r.conversationId, seenUntil: cutoff }).where(eq(groupSessions.id, sess.id));
@@ -360,6 +369,8 @@ export class Orchestrator {
 
   /** Moderator mode: the helper model names the next speaker, or ends the round. */
   private async moderatorPick(c: Ctx, group: GroupRow, members: AgentRow[], turn: TurnRow): Promise<string | null> {
+    // background work: the deployment language (zh-TW unless one was chosen in Settings)
+    const locale = await deploymentLocale(c.get("database"));
     const database = c.get("database");
     const [def] = await database.db.select().from(settings).where(eq(settings.key, "default_model_id")).limit(1);
     const model = await helperModel(database, c.get("encKey"), this.deps.fetch, typeof def?.value === "string" ? def.value : null);
@@ -367,12 +378,12 @@ export class Orchestrator {
     if (!model || !enabled.length) return null;
     const recent = (await database.db.select().from(groupMessages).where(eq(groupMessages.groupId, group.id)).orderBy(desc(groupMessages.createdAt)).limit(12)).reverse();
     const names = new Map(members.map((m) => [m.id, m.name]));
-    const transcript = recent.map((m) => `[${m.senderType === "user" ? "使用者" : names.get(m.agentId ?? "") ?? "系統"}] ${cap(m.text, 1500)}`).join("\n");
-    const roster = enabled.map((m) => `- ${m.name}：${m.description || "（未描述）"}`).join("\n");
-    const system = "你是群組對話的主持人，只決定下一位發言者。只輸出一位成員的名稱（完全照名單），或在使用者的問題已被充分回答時輸出 END。不要輸出其他文字。";
-    const user = `群組「${group.title}」成員：\n${roster}\n\n本輪已有 ${turn.turnsUsed} 次發言（上限 ${turn.maxTurns}）。最近的對話：\n${transcript}\n\n下一位是誰？`;
+    const transcript = recent.map((m) => `[${m.senderType === "user" ? pt(locale, "prompt.common.user") : names.get(m.agentId ?? "") ?? pt(locale, "prompt.console.orchestrator.system")}] ${cap(m.text, 1500, locale)}`).join("\n");
+    const roster = enabled.map((m) => pt(locale, "prompt.common.sep2", { name: m.name, description: m.description || pt(locale, "prompt.console.orchestrator.noDescription") })).join("\n");
+    const system = pt(locale, "prompt.console.orchestrator.youAreTheModeratorOf");
+    const user = pt(locale, "prompt.console.orchestrator.membersOfGroupThisRound", { title: group.title, roster, turnsUsed: turn.turnsUsed, maxTurns: turn.maxTurns, transcript });
     const b = new AssistantBuilder();
-    for await (const ev of streamChat(model.cfg, { model: model.model, system, messages: [{ role: "user", parts: [{ type: "text", text: user }] }], maxTokens: 50 })) b.push(ev);
+    for await (const ev of streamChat(model.cfg, { model: model.model, system, messages: [{ role: "user", parts: [{ type: "text", text: user }] }], maxTokens: 50 }, { locale })) b.push(ev);
     if (b.usage) await recordLlmUsage(database, { providerId: model.providerId, model: model.model, modelRowId: model.modelRowId, usage: b.usage }).catch(() => {});
     if (b.error) return null;
     const out = b.message().parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("").trim();
@@ -385,7 +396,7 @@ export class Orchestrator {
   async postUserMessage(c: Ctx, groupId: string, text: string): Promise<void> {
     const db = c.get("database").db;
     const [group] = await db.select().from(groupChats).where(eq(groupChats.id, groupId)).limit(1);
-    if (!group) throw new Error("找不到群組");
+    if (!group) throw new LocalizedError(lmsg("console.groupNotFound"));
     const members = await db.select().from(agents).where(inArray(agents.id, group.memberIds.length ? group.memberIds : ["00000000-0000-0000-0000-000000000000"]));
     const [msg] = await db.insert(groupMessages).values({ groupId, senderType: "user", text }).returning();
     const mentioned = mentionedMembers(text, members).map((m) => m.id);
@@ -460,28 +471,28 @@ async function agentNames(database: Database, ids: string[]): Promise<Map<string
   return new Map(rows.map((r) => [r.id, r.name]));
 }
 
-function roleBlock(agent: AgentRow): string {
-  return [`你是「${agent.name}」${agent.description ? `：${agent.description}` : ""}。`, agent.instructions.trim()].filter(Boolean).join("\n");
+function roleBlock(agent: AgentRow, locale?: Locale): string {
+  return [pt(locale, "prompt.console.orchestrator.youAre", { name: agent.name, description: agent.description ? pt(locale, "prompt.common.sep3", { description: agent.description }) : "" }), agent.instructions.trim()].filter(Boolean).join("\n");
 }
 
-export function taskPrompt(agent: AgentRow, t: TaskRow, deps: TaskRow[]): string {
+export function taskPrompt(agent: AgentRow, t: TaskRow, deps: TaskRow[], locale?: Locale): string {
   return [
-    `【主控臺任務】${t.title}`,
-    roleBlock(agent),
-    ...(deps.length ? ["\n以下是前置任務的結果，可直接引用：", ...deps.map((d) => `\n### ${d.title}\n${cap(d.result ?? "")}`)] : []),
-    "\n任務內容：",
+    pt(locale, "prompt.console.orchestrator.consoleTask", { title: t.title }),
+    roleBlock(agent, locale),
+    ...(deps.length ? [pt(locale, "prompt.console.orchestrator.resultsOfThePrerequisiteTasks"), ...deps.map((d) => `\n### ${d.title}\n${cap(d.result ?? "", undefined, locale)}`)] : []),
+    pt(locale, "prompt.console.orchestrator.task"),
     t.prompt,
-    "\n完成後，最後一則回覆請直接給出完整、可交付的結果（會原封不動回報給派發者）；不要只說「已完成」。",
+    pt(locale, "prompt.console.orchestrator.whenYouAreDoneYour"),
   ].join("\n");
 }
 
-export function groupPrompt(group: GroupRow, members: AgentRow[], agent: AgentRow, unseen: { who: string; text: string }[], first: boolean): string {
-  const roster = members.filter((m) => m.id !== agent.id).map((m) => `@${m.name}${m.description ? `（${m.description}）` : ""}`).join("、") || "（沒有其他成員）";
+export function groupPrompt(group: GroupRow, members: AgentRow[], agent: AgentRow, unseen: { who: string; text: string }[], first: boolean, locale?: Locale): string {
+  const roster = members.filter((m) => m.id !== agent.id).map((m) => `@${m.name}${m.description ? pt(locale, "prompt.common.sep4", { description: m.description }) : ""}`).join(pt(locale, "prompt.common.sep")) || pt(locale, "prompt.console.orchestrator.noOtherMembers");
   return [
-    `【群組對話】${group.title}`,
-    ...(first ? [roleBlock(agent), `其他成員：${roster}`] : []),
-    unseen.length ? `\n你上次發言後的新訊息：\n${unseen.map((m) => `[${m.who}] ${cap(m.text, 4000)}`).join("\n\n")}` : "\n（沒有新訊息）",
-    `\n請以「${agent.name}」的身分在群組中回覆，可以使用你的工具。需要其他成員接手時用 @名稱 點名；沒有需要補充的就只回覆 ${PASS}。你的最後一則文字會原封不動貼到群組。`,
+    pt(locale, "prompt.console.orchestrator.groupConversation", { title: group.title }),
+    ...(first ? [roleBlock(agent, locale), pt(locale, "prompt.console.orchestrator.otherMembers", { roster })] : []),
+    unseen.length ? pt(locale, "prompt.console.orchestrator.newMessagesSinceYourLast", { cap: unseen.map((m) => `[${m.who}] ${cap(m.text, 4000, locale)}`).join("\n\n") }) : pt(locale, "prompt.console.orchestrator.noNewMessages"),
+    pt(locale, "prompt.console.orchestrator.replyInTheGroupAs", { name: agent.name, PASS }),
   ].join("\n");
 }
 

@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import type { StatusResponse } from "@edgemind/shared";
 import { Loader2 } from "lucide-react";
-import { api } from "@/lib/api";
+import { adoptDeploymentLocale, api } from "@/lib/api";
 import { EnvErrorPage } from "@/pages/EnvErrorPage";
 import { AuthPage } from "@/pages/AuthPage";
 import { Shell } from "@/components/Shell";
@@ -34,6 +34,11 @@ export function App() {
     window.addEventListener("em:unauthorized", onUnauthorized);
     return () => window.removeEventListener("em:unauthorized", onUnauthorized);
   }, [load]);
+
+  const authed = !!status?.authenticated;
+  useEffect(() => {
+    if (authed) void adoptDeploymentLocale();
+  }, [authed]);
 
   if (error) {
     return <EnvErrorPage status={{ env: { ok: true, issues: [] }, db: { ok: false, error }, setupRequired: false, authenticated: false, version: "" }} onRetry={load} />;

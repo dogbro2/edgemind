@@ -28,6 +28,7 @@ import { runFinalText, stopLocalRun } from "../console/runners";
 import { APP_VERSION } from "../version";
 import type { ChatApi } from "./chat";
 import { createToken, listTokens, loadA2ASettings, revokeToken, tokenFromHeader, VISIBLE_ORIGINS } from "../a2a/server";
+import { lmsg, tr } from "../i18n";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
@@ -38,16 +39,16 @@ export function mountAgentApi(app: Hono<HonoEnv>, chat: ChatApi) {
   // ---------------------------------------------------------------- owner: token management
 
   app.get("/settings/agent-api/tokens", (c) => listTokens(c));
-  app.post("/settings/agent-api/tokens", (c) => createToken(c, "主控臺"));
+  app.post("/settings/agent-api/tokens", (c) => createToken(c, tr(c, "agentApi.console")));
   app.delete("/settings/agent-api/tokens/:id", (c) => revokeToken(c));
 
   // ---------------------------------------------------------------- Bearer-authenticated API
 
   const bearer: MiddlewareHandler<HonoEnv> = async (c, next) => {
-    if (!(await loadA2ASettings(c)).agentApiEnabled) return c.json({ error: "not_found", message: "這個部署沒有開啟 EdgeMind Agent API" }, 404);
+    if (!(await loadA2ASettings(c)).agentApiEnabled) return c.json({ error: "not_found", message: tr(c, "agentApi.thisDeploymentHasntEnabledThe") }, 404);
     const header = c.req.header("authorization");
-    if (!/^Bearer\s+\S+$/i.test(header ?? "")) return c.json({ error: "unauthorized", message: "缺少 Agent API token" }, 401);
-    if (!(await tokenFromHeader(c, header))) return c.json({ error: "unauthorized", message: "Agent API token 無效或已撤銷" }, 401);
+    if (!/^Bearer\s+\S+$/i.test(header ?? "")) return c.json({ error: "unauthorized", message: tr(c, "agentApi.missingAgentApiToken") }, 401);
+    if (!(await tokenFromHeader(c, header))) return c.json({ error: "unauthorized", message: tr(c, "agentApi.theAgentApiTokenIs") }, 401);
     return next();
   };
   app.use("/agent-api/*", bearer);
@@ -71,31 +72,31 @@ export function mountAgentApi(app: Hono<HonoEnv>, chat: ChatApi) {
     const body = await c.req.json().catch(() => ({}));
     const db = c.get("database").db;
     const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
-    if (!prompt) throw new BadInput("prompt 不可為空");
-    if (prompt.length > 50_000) throw new BadInput("prompt 過長");
+    if (!prompt) throw new BadInput(lmsg("agentApi.promptCantBeEmpty"));
+    if (prompt.length > 50_000) throw new BadInput(lmsg("agentApi.promptIsTooLong"));
     if (body.conversationId !== undefined && body.conversationId !== null) {
-      if (!isUuid(body.conversationId)) throw new BadInput("conversationId 格式錯誤");
+      if (!isUuid(body.conversationId)) throw new BadInput(lmsg("common.conversationidIsMalformed"));
       const [conv] = await db.select().from(conversations).where(eq(conversations.id, body.conversationId)).limit(1);
-      if (!conv || !VISIBLE_ORIGINS.includes(conv.origin ?? "")) return c.json({ error: "not_found", message: "找不到對話" }, 404);
+      if (!conv || !VISIBLE_ORIGINS.includes(conv.origin ?? "")) return c.json({ error: "not_found", message: tr(c, "common.conversationNotFound") }, 404);
       const r = await chat.startTurn(c, { conversationId: conv.id, prompt });
-      if ("busy" in r) return c.json({ error: "run_active", message: "這個對話還有執行中的任務", runId: r.runId }, 409);
+      if ("busy" in r) return c.json({ error: "run_active", message: tr(c, "agentApi.thisConversationStillHasA"), runId: r.runId }, 409);
       return c.json(r, 201);
     }
     let projectId: string | null = null;
     if (body.projectId) {
-      if (!isUuid(body.projectId)) throw new BadInput("projectId 格式錯誤");
+      if (!isUuid(body.projectId)) throw new BadInput(lmsg("common.projectidIsMalformed"));
       const [p] = await db.select({ id: projects.id }).from(projects).where(eq(projects.id, body.projectId)).limit(1);
-      if (!p) throw new BadInput("找不到專案");
+      if (!p) throw new BadInput(lmsg("common.projectNotFound"));
       projectId = p.id;
     }
-    const title = typeof body.title === "string" && body.title.trim() ? body.title.trim().slice(0, 80) : "[遠端] 主控臺";
+    const title = typeof body.title === "string" && body.title.trim() ? body.title.trim().slice(0, 80) : tr(c, "agentApi.remoteConsole");
     const r = await chat.startConversationRun(c, { prompt, title, projectId, modelId: null, permissionMode: null, origin: API_ORIGIN });
     return c.json(r, 201);
   });
 
   app.get("/agent-api/v1/runs/:id", async (c) => {
     const run = await apiRun(c, c.req.param("id"));
-    if (!run) return c.json({ error: "not_found", message: "找不到執行紀錄" }, 404);
+    if (!run) return c.json({ error: "not_found", message: tr(c, "common.runNotFound") }, 404);
     const status = run.status as RunStatus;
     const db = c.get("database").db;
     const pending = (await db.select({ id: toolApprovals.id }).from(toolApprovals).where(and(eq(toolApprovals.runId, run.id), eq(toolApprovals.status, "pending")))).length;
@@ -105,7 +106,7 @@ export function mountAgentApi(app: Hono<HonoEnv>, chat: ChatApi) {
 
   app.post("/agent-api/v1/runs/:id/stop", async (c) => {
     const run = await apiRun(c, c.req.param("id"));
-    if (!run) return c.json({ error: "not_found", message: "找不到執行紀錄" }, 404);
+    if (!run) return c.json({ error: "not_found", message: tr(c, "common.runNotFound") }, 404);
     await stopLocalRun(c.get("database"), run.id);
     const fresh = await getRun(c.get("database"), run.id);
     return c.json({ status: fresh?.status ?? "stopping" });
@@ -128,15 +129,15 @@ export function mountAgentApi(app: Hono<HonoEnv>, chat: ChatApi) {
 
   app.post("/agent-api/v1/runs/:id/approvals", async (c) => {
     const run = await apiRun(c, c.req.param("id"));
-    if (!run) return c.json({ error: "not_found", message: "找不到執行紀錄" }, 404);
+    if (!run) return c.json({ error: "not_found", message: tr(c, "common.runNotFound") }, 404);
     const body = await c.req.json().catch(() => ({}));
-    if (typeof body.toolCallId !== "string") throw new BadInput("缺少 toolCallId");
+    if (typeof body.toolCallId !== "string") throw new BadInput(lmsg("common.toolcallidIsMissing"));
     if (typeof body.answer === "string") {
-      if (!body.answer.trim()) throw new BadInput("請輸入回答");
+      if (!body.answer.trim()) throw new BadInput(lmsg("common.enterAnAnswer"));
       return chat.decide(c, run.id, body.toolCallId, "allow_once", body.answer.trim().slice(0, 20_000));
     }
     const decision = body.decision as ApprovalDecision;
-    if (!["allow_once", "allow_conversation", "deny"].includes(decision)) throw new BadInput("decision 必須是 allow_once、allow_conversation 或 deny");
+    if (!["allow_once", "allow_conversation", "deny"].includes(decision)) throw new BadInput(lmsg("common.decisionMustBeAllowOnce"));
     return chat.decide(c, run.id, body.toolCallId, decision);
   });
 }

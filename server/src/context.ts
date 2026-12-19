@@ -68,6 +68,8 @@ export interface HonoEnv {
     reqStart: number;
     /** A2A server settings, loaded by its auth middleware. */
     a2aSettings: import("./a2a/server").A2AServerSettings;
+    /** UI language of this request (see i18n/index.ts). */
+    locale: import("./i18n").Locale;
   };
 }
 

@@ -3,7 +3,7 @@
  * the browser (shared/src/backup.ts) drives the loop and assembles / reads the zip.
  */
 import {
-  BACKUP_FORMAT, BACKUP_FORMAT_VERSION, BACKUP_MIN_PASSPHRASE, BACKUP_REPLACE_CONFIRM,
+  BACKUP_FORMAT, BACKUP_FORMAT_VERSION, BACKUP_MIN_PASSPHRASE, BACKUP_REPLACE_CONFIRM, BACKUP_REPLACE_CONFIRM_BY_LOCALE,
   type BackupCheckResponse, type BackupExportPageResponse, type BackupExportStartResponse, type BackupImportFinishResponse,
   type BackupImportRowsResponse, type BackupKdf, type BackupManifest, type BackupObjectRef, type BackupOptions, type ScheduleSpec,
 } from "../../../shared/src/index";
@@ -17,6 +17,7 @@ import { nextRun } from "../scheduler/cron";
 import { writeSchedulerHint } from "../scheduler/hint";
 import { backupDecrypt, backupEncrypt, newKdf, openKdf } from "./crypto";
 import { DEPLOYMENT_SETTINGS, EXCLUDED, RUN_STATE_TABLES, SECRET_SETTINGS, TABLE_BY_NAME, TABLES, tablesFor, type TableSpec } from "./tables";
+import { DEFAULT_LOCALE, lmsg, render, t, type Locale, type Msg } from "../i18n";
 
 type Row = Record<string, unknown>;
 
@@ -63,12 +64,12 @@ async function columnsOf(database: Database, table: string): Promise<Set<string>
 
 // ---------------------------------------------------------------- export
 
-export async function exportStart(database: Database, body: any): Promise<BackupExportStartResponse> {
+export async function exportStart(database: Database, body: any, locale: Locale = DEFAULT_LOCALE): Promise<BackupExportStartResponse> {
   const options = parseOptions(body);
   let secrets: BackupKdf | null = null;
   if (options.includeSecrets) {
     const pass = typeof body?.passphrase === "string" ? body.passphrase : "";
-    if (pass.length < BACKUP_MIN_PASSPHRASE) throw new BadInput(`包含密鑰時必須設定至少 ${BACKUP_MIN_PASSPHRASE} 個字元的備份密碼`);
+    if (pass.length < BACKUP_MIN_PASSPHRASE) throw new BadInput(lmsg("backup.includingSecretsNeedsABackup", { n: BACKUP_MIN_PASSPHRASE }));
     secrets = await newKdf(pass);
   }
   const tables: { name: string; rows: number }[] = [];
@@ -77,7 +78,7 @@ export async function exportStart(database: Database, body: any): Promise<Backup
     tables.push({ name: t.name, rows: Number(r?.n ?? 0) });
   }
   const warnings: string[] = [];
-  if (!options.includeSecrets) warnings.push("此備份不含 API 金鑰與密鑰；還原後需要重新輸入");
+  if (!options.includeSecrets) warnings.push(t(locale, "backup.thisBackupHasNoApi"));
   return {
     manifest: {
       format: BACKUP_FORMAT,
@@ -87,7 +88,7 @@ export async function exportStart(database: Database, body: any): Promise<Backup
       createdAt: new Date().toISOString(),
       options,
       secrets,
-      excluded: EXCLUDED,
+      excluded: EXCLUDED.map((m) => render(locale, m)),
       warnings,
     },
     tables,
@@ -99,36 +100,36 @@ async function exportKey(options: BackupOptions, body: any): Promise<CryptoKey |
   const kdf = body?.kdf as BackupKdf | undefined;
   const pass = typeof body?.passphrase === "string" ? body.passphrase : "";
   const key = kdf && pass ? await openKdf(kdf, pass) : null;
-  if (!key) throw new BadInput("備份密碼不符（請重新開始匯出）");
+  if (!key) throw new BadInput(lmsg("backup.backupPasswordMismatchStartThe"));
   return key;
 }
 
 /** Re-encrypt one secret field for the archive (null = leave it out). */
-async function sealField(value: unknown, encKey: Uint8Array, bkKey: CryptoKey | null, aad: string, warn: (m: string) => void, what: string): Promise<string | null> {
+async function sealField(value: unknown, encKey: Uint8Array, bkKey: CryptoKey | null, aad: string, warn: (m: string | Msg) => void, what: string | Msg): Promise<string | null> {
   if (value === null || value === undefined || value === "") return null;
   if (!bkKey) return null;
   let plain: string;
   try {
     plain = await decryptSecret(String(value), encKey, aad);
   } catch {
-    warn(`${what} 無法以目前的 ENCRYPTION_KEY 解密，未包含在備份中`);
+    warn(lmsg("backup.cantBeDecryptedWithThe", { what }));
     return null;
   }
   return backupEncrypt(plain, bkKey, bkAad(aad));
 }
 
-async function exportRow(spec: TableSpec, row: Row, encKey: Uint8Array, bkKey: CryptoKey | null, warn: (m: string) => void): Promise<Row | null> {
+async function exportRow(spec: TableSpec, row: Row, encKey: Uint8Array, bkKey: CryptoKey | null, warn: (m: string | Msg) => void): Promise<Row | null> {
   for (const c of spec.omit ?? []) delete row[c];
   if (spec.name === "settings") {
     const key = String(row.key);
     const s = SECRET_SETTINGS[key];
     if (s) {
-      const sealed = await sealField(s.field === "value" ? row.value : row.secret_enc, encKey, bkKey, s.aad, warn, `設定 ${key}`);
+      const sealed = await sealField(s.field === "value" ? row.value : row.secret_enc, encKey, bkKey, s.aad, warn, lmsg("backup.setting", { key }));
       if (!sealed) return null;
       if (s.field === "value") row.value = sealed;
       else row.secret_enc = sealed;
     } else if (row.secret_enc) {
-      warn(`設定 ${key} 含有未知的加密值，未包含在備份中`);
+      warn(lmsg("backup.settingHasAnUnknownEncrypted", { key }));
       row.secret_enc = null;
     }
     return row;
@@ -152,13 +153,13 @@ function objectRefs(spec: TableSpec, row: Row): { key: string; size: number }[] 
   return [];
 }
 
-export async function exportPage(database: Database, s3: S3, encKey: Uint8Array, body: any): Promise<BackupExportPageResponse> {
+export async function exportPage(database: Database, s3: S3, encKey: Uint8Array, body: any, locale: Locale = DEFAULT_LOCALE): Promise<BackupExportPageResponse> {
   const options = parseOptions(body);
   const spec = tablesFor(options).find((t) => t.name === body?.table);
-  if (!spec) throw new BadInput("未知或未包含的資料表");
+  if (!spec) throw new BadInput(lmsg("backup.unknownOrExcludedTable"));
   const bkKey = await exportKey(options, body);
   const after = body?.after === null || body?.after === undefined ? null : String(body.after);
-  if (after !== null && spec.pkType === "uuid" && !UUID.test(after)) throw new BadInput("after 格式錯誤");
+  if (after !== null && spec.pkType === "uuid" && !UUID.test(after)) throw new BadInput(lmsg("backup.afterIsMalformed"));
   const omit = spec.omit?.length ? ` - ARRAY[${spec.omit.map((c) => `'${c}'`).join(",")}]::text[]` : "";
   const conds = [spec.where, after !== null ? `t.${spec.pk} > $1::${spec.pkType}` : null].filter(Boolean);
   const raw = await database.query<{ r: Row }>(
@@ -179,7 +180,7 @@ export async function exportPage(database: Database, s3: S3, encKey: Uint8Array,
       break;
     }
     lastPk = String(row[spec.pk]);
-    const out = await exportRow(spec, row, encKey, bkKey, (m) => warnings.push(m));
+    const out = await exportRow(spec, row, encKey, bkKey, (m) => warnings.push(render(locale, m)));
     if (!out) continue;
     bytes += size;
     rows.push(out);
@@ -221,33 +222,33 @@ interface RestoreJob {
 const jobKey = (id: string) => `${JOB_PREFIX}${id}.json`;
 
 async function readJob(s3: S3, id: unknown): Promise<RestoreJob> {
-  if (typeof id !== "string" || !UUID.test(id)) throw new BadInput("缺少還原工作 ID");
+  if (typeof id !== "string" || !UUID.test(id)) throw new BadInput(lmsg("backup.missingRestoreJobId"));
   const b = await s3.getBytes(jobKey(id));
-  if (!b) throw new BadInput("找不到還原工作（可能已完成或已過期），請重新開始還原");
+  if (!b) throw new BadInput(lmsg("backup.restoreJobNotFoundIt"));
   return JSON.parse(new TextDecoder().decode(b)) as RestoreJob;
 }
 
 const writeJob = (s3: S3, id: string, job: RestoreJob) => s3.put(jobKey(id), JSON.stringify(job), "application/json");
 
 /** Validate a manifest against this deployment (format, schema version, tables). */
-export async function checkManifest(database: Database, manifest: any): Promise<BackupCheckResponse> {
+export async function checkManifest(database: Database, manifest: any, locale: Locale = DEFAULT_LOCALE): Promise<BackupCheckResponse> {
   const issues: string[] = [];
   const warnings: string[] = [];
   const m = manifest as BackupManifest;
-  if (!m || m.format !== BACKUP_FORMAT) issues.push("這不是 EdgeMind 備份檔");
+  if (!m || m.format !== BACKUP_FORMAT) issues.push(t(locale, "backup.thisIsntAnEdgemindBackup"));
   else {
-    if (m.formatVersion !== BACKUP_FORMAT_VERSION) issues.push(`不支援的備份格式版本 ${m.formatVersion}（此版本支援 ${BACKUP_FORMAT_VERSION}）`);
+    if (m.formatVersion !== BACKUP_FORMAT_VERSION) issues.push(t(locale, "backup.unsupportedBackupFormatVersionThis", { v: m.formatVersion, supported: BACKUP_FORMAT_VERSION }));
     const tags = MIGRATIONS.map((x) => x.tag);
     if (!m.schema?.lastMigration || !tags.includes(m.schema.lastMigration)) {
-      issues.push(`備份來自較新版本的 EdgeMind（資料庫版本 ${m.schema?.lastMigration ?? "未知"}），請先更新這個部署再還原`);
+      issues.push(t(locale, "backup.theBackupComesFromA", { v: m.schema?.lastMigration ?? lmsg("backup.unknown") }));
     } else if (m.schema.lastMigration !== lastMigration()) {
-      warnings.push("備份來自較舊的資料庫版本；新欄位會使用預設值");
+      warnings.push(t(locale, "backup.theBackupComesFromAn"));
     }
-    if (!Array.isArray(m.tables)) issues.push("manifest 缺少資料表清單");
-    else for (const t of m.tables) if (!TABLE_BY_NAME.has(t?.name)) warnings.push(`不認得的資料表 ${t?.name}，將略過`);
-    if (m.appVersion && m.appVersion !== APP_VERSION) warnings.push(`備份來自 EdgeMind ${m.appVersion}，目前是 ${APP_VERSION}`);
-    if (!m.secrets) warnings.push("此備份不含密鑰與 API 金鑰");
-    if (m.options && !m.options.includeFiles) warnings.push("此備份不含檔案");
+    if (!Array.isArray(m.tables)) issues.push(t(locale, "backup.theManifestHasNoTable"));
+    else for (const tb of m.tables) if (!TABLE_BY_NAME.has(tb?.name)) warnings.push(t(locale, "backup.unknownTableItWillBe", { t: tb?.name }));
+    if (m.appVersion && m.appVersion !== APP_VERSION) warnings.push(t(locale, "backup.theBackupComesFromEdgemind", { from: m.appVersion, to: APP_VERSION }));
+    if (!m.secrets) warnings.push(t(locale, "backup.thisBackupHasNoSecrets"));
+    if (m.options && !m.options.includeFiles) warnings.push(t(locale, "backup.thisBackupHasNoFiles"));
   }
   const current: Record<string, number> = {};
   for (const t of TABLES) {
@@ -266,18 +267,20 @@ async function allObjectKeys(database: Database): Promise<string[]> {
   return rows.map((r) => r.k);
 }
 
-export async function importBegin(database: Database, s3: S3, body: any): Promise<{ importId: string }> {
-  const check = await checkManifest(database, body?.manifest);
+export async function importBegin(database: Database, s3: S3, body: any, locale: Locale = DEFAULT_LOCALE): Promise<{ importId: string }> {
+  const check = await checkManifest(database, body?.manifest, locale);
   if (!check.ok) throw new BadInput(check.issues.join("；"));
   const m = body.manifest as BackupManifest;
   const mode = body?.mode === "replace" ? "replace" : body?.mode === "merge" ? "merge" : null;
-  if (!mode) throw new BadInput("請選擇還原模式（合併或取代）");
-  if (mode === "replace" && body?.confirm !== BACKUP_REPLACE_CONFIRM) throw new BadInput(`取代模式需要輸入「${BACKUP_REPLACE_CONFIRM}」確認`);
+  if (!mode) throw new BadInput(lmsg("backup.chooseARestoreModeMerge"));
+  const phrase = BACKUP_REPLACE_CONFIRM_BY_LOCALE[locale] ?? BACKUP_REPLACE_CONFIRM;
+  // zh-TW's phrase is always accepted (older clients / scripts); so is the phrase of the request's language
+  if (mode === "replace" && body?.confirm !== BACKUP_REPLACE_CONFIRM && body?.confirm !== phrase) throw new BadInput(lmsg("backup.replaceModeNeedsTypedTo", { text: phrase }));
   const importSecrets = !!m.secrets && body?.importSecrets !== false;
   if (importSecrets) {
     const pass = typeof body?.passphrase === "string" ? body.passphrase : "";
-    if (!pass) throw new BadInput("此備份含有密鑰，請輸入備份密碼（或選擇不還原密鑰）");
-    if (!(await openKdf(m.secrets!, pass))) throw new BadInput("備份密碼錯誤");
+    if (!pass) throw new BadInput(lmsg("backup.thisBackupContainsSecretsEnter"));
+    if (!(await openKdf(m.secrets!, pass))) throw new BadInput(lmsg("backup.wrongBackupPassword"));
   }
   const importId = crypto.randomUUID();
   const tables = m.tables.map((t) => t.name).filter((n) => TABLE_BY_NAME.has(n));
@@ -296,18 +299,18 @@ export async function importBegin(database: Database, s3: S3, body: any): Promis
   return { importId };
 }
 
-async function openField(value: unknown, encKey: Uint8Array, bkKey: CryptoKey | null, aad: string, warn: (m: string) => void, what: string): Promise<string | null> {
+async function openField(value: unknown, encKey: Uint8Array, bkKey: CryptoKey | null, aad: string, warn: (m: string | Msg) => void, what: string | Msg): Promise<string | null> {
   if (value === null || value === undefined || value === "") return null;
   if (!bkKey) return null;
   try {
     return await encryptSecret(await backupDecrypt(String(value), bkKey, bkAad(aad)), encKey, aad);
   } catch {
-    warn(`${what} 的密鑰無法解密（備份可能已損毀），未還原`);
+    warn(lmsg("backup.theSecretForCantBe", { what }));
     return null;
   }
 }
 
-async function importRow(spec: TableSpec, row: Row, cols: Set<string>, encKey: Uint8Array, bkKey: CryptoKey | null, warn: (m: string) => void): Promise<Row | null> {
+async function importRow(spec: TableSpec, row: Row, cols: Set<string>, encKey: Uint8Array, bkKey: CryptoKey | null, warn: (m: string | Msg) => void): Promise<Row | null> {
   const out: Row = {};
   for (const [k, v] of Object.entries(row)) if (cols.has(k) && !spec.omit?.includes(k)) out[k] = v;
   if (spec.name === "settings") {
@@ -315,7 +318,7 @@ async function importRow(spec: TableSpec, row: Row, cols: Set<string>, encKey: U
     if (DEPLOYMENT_SETTINGS.includes(key)) return null;
     const s = SECRET_SETTINGS[key];
     if (s) {
-      const v = await openField(s.field === "value" ? out.value : out.secret_enc, encKey, bkKey, s.aad, warn, `設定 ${key}`);
+      const v = await openField(s.field === "value" ? out.value : out.secret_enc, encKey, bkKey, s.aad, warn, lmsg("backup.setting", { key }));
       if (!v) return null;
       if (s.field === "value") out.value = v;
       else out.secret_enc = v;
@@ -331,20 +334,20 @@ async function importRow(spec: TableSpec, row: Row, cols: Set<string>, encKey: U
   return out;
 }
 
-export async function importRows(database: Database, s3: S3, encKey: Uint8Array, body: any): Promise<BackupImportRowsResponse> {
+export async function importRows(database: Database, s3: S3, encKey: Uint8Array, body: any, locale: Locale = DEFAULT_LOCALE): Promise<BackupImportRowsResponse> {
   const job = await readJob(s3, body?.importId);
-  if (job.finished) throw new BadInput("此還原工作已完成");
+  if (job.finished) throw new BadInput(lmsg("backup.thisRestoreJobAlreadyFinished"));
   const spec = TABLE_BY_NAME.get(body?.table);
-  if (!spec || !job.tables.includes(spec.name)) throw new BadInput("未知的資料表");
+  if (!spec || !job.tables.includes(spec.name)) throw new BadInput(lmsg("backup.unknownTable"));
   const rows = body?.rows;
-  if (!Array.isArray(rows) || rows.some((r) => !r || typeof r !== "object" || Array.isArray(r))) throw new BadInput("rows 必須是物件陣列");
-  if (rows.length > MAX_IMPORT_ROWS) throw new BadInput(`一次最多 ${MAX_IMPORT_ROWS} 列`);
+  if (!Array.isArray(rows) || rows.some((r) => !r || typeof r !== "object" || Array.isArray(r))) throw new BadInput(lmsg("backup.rowsMustBeAnArray"));
+  if (rows.length > MAX_IMPORT_ROWS) throw new BadInput(lmsg("backup.atMostRowsAtA", { n: MAX_IMPORT_ROWS }));
   if (!rows.length) return { inserted: 0, skipped: 0 };
   if (spec.secretTable && !job.importSecrets) return { inserted: 0, skipped: rows.length };
   let bkKey: CryptoKey | null = null;
   if (job.importSecrets && job.kdf) {
     bkKey = await openKdf(job.kdf, typeof body?.passphrase === "string" ? body.passphrase : "");
-    if (!bkKey) throw new BadInput("備份密碼錯誤");
+    if (!bkKey) throw new BadInput(lmsg("backup.wrongBackupPassword"));
   }
   const cols = await columnsOf(database, spec.name);
   const warnings: string[] = [];
@@ -352,7 +355,7 @@ export async function importRows(database: Database, s3: S3, encKey: Uint8Array,
   for (const r of rows as Row[]) {
     if (r[spec.pk] === undefined || r[spec.pk] === null) continue;
     if (spec.pkType === "uuid" && !UUID.test(String(r[spec.pk]))) continue;
-    const out = await importRow(spec, r, cols, encKey, bkKey, (m) => warnings.push(m));
+    const out = await importRow(spec, r, cols, encKey, bkKey, (m) => warnings.push(render(locale, m)));
     if (out) prepared.push(out);
   }
   if (!prepared.length) return { inserted: 0, skipped: rows.length, ...(warnings.length ? { warnings } : {}) };
@@ -378,12 +381,12 @@ export async function importRows(database: Database, s3: S3, encKey: Uint8Array,
 }
 
 /** Presigned PUT for one archive object, or skip (merge mode: an object already there is kept). */
-export async function importObjectTicket(database: Database, s3: S3, body: any): Promise<{ skip: true; reason: string } | { url: string; headers: Record<string, string> }> {
+export async function importObjectTicket(database: Database, s3: S3, body: any, locale: Locale = DEFAULT_LOCALE): Promise<{ skip: true; reason: string } | { url: string; headers: Record<string, string> }> {
   const job = await readJob(s3, body?.importId);
   const key = String(body?.key ?? "");
   const { ok, mime } = await isBackupObjectKey(database, key);
-  if (!ok) return { skip: true, reason: "沒有對應的資料列" };
-  if (job.mode === "merge" && (await s3.head(key))) return { skip: true, reason: "已存在" };
+  if (!ok) return { skip: true, reason: t(locale, "backup.noMatchingRow") };
+  if (job.mode === "merge" && (await s3.head(key))) return { skip: true, reason: t(locale, "backup.alreadyExists") };
   const contentType = mime ?? "application/octet-stream";
   return { url: await s3.presign("PUT", key, 3600, {}, { "content-type": contentType }), headers: { "content-type": contentType } };
 }
@@ -392,7 +395,7 @@ export async function importObjectTicket(database: Database, s3: S3, body: any):
 export async function importObjectProxy(database: Database, s3: S3, importId: unknown, key: string, data: Uint8Array): Promise<void> {
   const job = await readJob(s3, importId);
   const { ok, mime } = await isBackupObjectKey(database, key);
-  if (!ok) throw new BadInput("沒有對應此檔案的資料列");
+  if (!ok) throw new BadInput(lmsg("backup.noRowMatchesThisFile"));
   if (job.mode === "merge" && (await s3.head(key))) return;
   await s3.put(key, data, mime ?? "application/octet-stream");
 }

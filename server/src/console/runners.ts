@@ -12,6 +12,7 @@ import { agents, messages, toolApprovals } from "../db/schema";
 import { abortLocalRun, closeStoppedRun } from "../agent/loop";
 import { getRun, transition, STALE_LEASE_MS } from "../agent/store";
 import type { ChatApi } from "../routes/chat";
+import { tr } from "../i18n";
 
 export type AgentRow = typeof agents.$inferSelect;
 
@@ -92,7 +93,7 @@ export function localRunner(chat: ChatApi): Runner {
     async state(c, _agent, runId) {
       const database = c.get("database");
       const run = await getRun(database, runId);
-      if (!run) return { status: "missing", finalText: null, error: "找不到執行紀錄", pendingApprovals: 0 };
+      if (!run) return { status: "missing", finalText: null, error: tr(c, "common.runNotFound"), pendingApprovals: 0 };
       const status = run.status as RunStatus;
       const pending = status === "waiting_approval"
         ? (await database.db.select({ id: toolApprovals.id }).from(toolApprovals).where(and(eq(toolApprovals.runId, runId), eq(toolApprovals.status, "pending")))).length

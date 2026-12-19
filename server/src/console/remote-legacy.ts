@@ -10,28 +10,29 @@ import type { AppDeps, Ctx } from "../context";
 import { BadInput } from "../lib/errors";
 import { decryptSecret } from "../lib/crypto";
 import type { AgentRow, Runner, RunState } from "./runners";
+import { lmsg, LocalizedError, Msg, tr } from "../i18n";
 
 const TIMEOUT_MS = 20_000;
 export const tokenAad = (agentId: string) => `agent:${agentId}:token`;
 
 /** https://host[/base] (http only for localhost, for development); no credentials, query or fragment. */
 export function normalizeRemoteUrl(raw: unknown): string {
-  if (typeof raw !== "string" || !raw.trim()) throw new BadInput("請輸入遠端網址");
+  if (typeof raw !== "string" || !raw.trim()) throw new BadInput(lmsg("console.enterTheRemoteUrl"));
   let u: URL;
   try {
     u = new URL(raw.trim());
   } catch {
-    throw new BadInput("遠端網址格式錯誤");
+    throw new BadInput(lmsg("console.theRemoteUrlIsMalformed"));
   }
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
-  if (u.protocol !== "https:" && !(u.protocol === "http:" && local)) throw new BadInput("遠端網址必須是 https://");
-  if (u.username || u.password) throw new BadInput("遠端網址不可包含帳號密碼");
+  if (u.protocol !== "https:" && !(u.protocol === "http:" && local)) throw new BadInput(lmsg("console.theRemoteUrlMustBe"));
+  if (u.username || u.password) throw new BadInput(lmsg("console.theRemoteUrlCantContain"));
   const path = u.pathname.replace(/\/+$/, "").replace(/\/api$/, "");
   return `${u.protocol}//${u.host}${path}`;
 }
 
-export class RemoteError extends Error {
-  constructor(public status: number, message: string) {
+export class RemoteError extends LocalizedError {
+  constructor(public status: number, message: string | Msg) {
     super(message);
   }
 }
@@ -42,7 +43,7 @@ export function legacyRemoteClient(deps: AppDeps) {
   const f = deps.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
 
   async function token(c: Ctx, agent: AgentRow): Promise<string> {
-    if (!agent.remoteTokenEnc) throw new Error(`遠端 Agent「${agent.name}」沒有設定 token`);
+    if (!agent.remoteTokenEnc) throw new LocalizedError(lmsg("console.remoteAgentHasNoToken", { name: agent.name }));
     return decryptSecret(agent.remoteTokenEnc, c.get("encKey"), tokenAad(agent.id));
   }
 
@@ -62,11 +63,11 @@ export function legacyRemoteClient(deps: AppDeps) {
       } catch {
         data = undefined;
       }
-      if (!res.ok) throw new RemoteError(res.status, data?.message ?? `遠端回應 HTTP ${res.status}`);
+      if (!res.ok) throw new RemoteError(res.status, data?.message ?? lmsg("console.theRemoteRespondedHttp", { status: res.status }));
       return data as T;
     } catch (e) {
       if (e instanceof RemoteError) throw e;
-      throw new RemoteError(0, (e as Error).name === "AbortError" ? "遠端逾時" : `無法連線遠端：${(e as Error).message}`);
+      throw new RemoteError(0, (e as Error).name === "AbortError" ? lmsg("console.theRemoteTimedOut") : lmsg("console.cantReachTheRemote", { e }));
     } finally {
       clearTimeout(timer);
     }
@@ -78,7 +79,7 @@ export function legacyRemoteClient(deps: AppDeps) {
   /** GET /info: checks reachability and the token; an EdgeMind answers { app: "EdgeMind", apiVersion: 1, projects }. */
   async function info(base: string, tok: string): Promise<LegacyInfo> {
     const r = await call<LegacyInfo>(base, tok, "GET", "/info");
-    if (!r || typeof r !== "object" || !Array.isArray(r.projects)) throw new RemoteError(0, "對方不是 EdgeMind Agent API");
+    if (!r || typeof r !== "object" || !Array.isArray(r.projects)) throw new RemoteError(0, lmsg("console.theOtherSideIsntAn"));
     return r;
   }
 
@@ -99,7 +100,7 @@ export function legacyRemoteClient(deps: AppDeps) {
         const r = await agentCall<{ status: RunStatus; finalText: string | null; error: string | null; pendingApprovals: number }>(c, agent, "GET", `/runs/${encodeURIComponent(runId)}`);
         return { status: r.status, finalText: r.finalText, error: r.error, pendingApprovals: r.pendingApprovals ?? 0 };
       } catch (e) {
-        if (e instanceof RemoteError && e.status === 404) return { status: "missing", finalText: null, error: "遠端找不到這個執行", pendingApprovals: 0 };
+        if (e instanceof RemoteError && e.status === 404) return { status: "missing", finalText: null, error: tr(c, "console.theRemoteCantFindThis"), pendingApprovals: 0 };
         throw e;
       }
     },

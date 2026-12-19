@@ -10,6 +10,7 @@ import { decryptSecret, encryptSecret } from "../lib/crypto";
 import type { Tool } from "../agent/tools";
 import { McpAuthRequired, McpClient, McpError, toolResultText, type McpTransport } from "./client";
 import { refreshTokens, tokenFresh, type OAuthState } from "./oauth";
+import { lmsg, tz, pt, type Locale } from "../i18n";
 
 export type McpServerRow = typeof mcpServers.$inferSelect;
 export type McpToolRow = typeof mcpTools.$inferSelect;
@@ -85,13 +86,13 @@ async function headersFor(database: Database, encKey: Uint8Array, fetchFn: Fetch
   if (row.authType === "bearer" && auth.bearer) h.authorization = `Bearer ${auth.bearer}`;
   if (row.authType === "oauth") {
     let st = auth.oauth;
-    if (!st?.tokens?.accessToken) throw new McpError(`MCP「${row.name}」尚未完成 OAuth 授權：請到設定 → MCP 按「授權」`);
+    if (!st?.tokens?.accessToken) throw new McpError(lmsg("mcp.mcpHasntCompletedOauthAuthorization", { name: row.name }));
     if (forceRefresh || !tokenFresh(st.tokens)) {
       if (st.tokens.refreshToken) {
         st = await refreshTokens(fetchFn, st);
         auth.oauth = st;
         await saveAuth(database, row.id, auth, encKey);
-      } else if (forceRefresh) throw new McpError(`MCP「${row.name}」的授權已過期：請重新授權`);
+      } else if (forceRefresh) throw new McpError(lmsg("mcp.theAuthorizationForMcpExpired", { name: row.name }));
     }
     h.authorization = `Bearer ${st!.tokens!.accessToken}`;
   }
@@ -127,7 +128,7 @@ export async function withClient<T>(
       throw e;
     }
   } catch (e) {
-    const msg = e instanceof McpAuthRequired && row.authType === "oauth" ? "需要重新授權" : (e as Error).message;
+    const msg = e instanceof McpAuthRequired && row.authType === "oauth" ? tz("mcp.needsReAuthorization") : (e as Error).message;
     await database.db.update(mcpServers).set({ lastError: msg.slice(0, 500) }).where(eq(mcpServers.id, row.id));
     throw e;
   }
@@ -189,8 +190,8 @@ export async function availableMcp(database: Database, projectId: string | null)
   return rows.filter((r) => r.server.toolPrefix && (allowed === null || allowed.includes(r.server.id)));
 }
 
-export function mcpTool(server: McpServerRow, tool: McpToolRow): Tool {
-  const desc = `[MCP: ${server.name}] ${tool.title && tool.title !== tool.name ? `${tool.title}。` : ""}${tool.description ?? ""}`.slice(0, 2000);
+export function mcpTool(server: McpServerRow, tool: McpToolRow, locale?: Locale): Tool {
+  const desc = `[MCP: ${server.name}] ${tool.title && tool.title !== tool.name ? pt(locale, "prompt.mcp.service.sep", { title: tool.title }) : ""}${tool.description ?? ""}`.slice(0, 2000);
   return {
     name: mcpToolName(server.toolPrefix!, tool.name),
     description: desc,
@@ -199,15 +200,15 @@ export function mcpTool(server: McpServerRow, tool: McpToolRow): Tool {
     async execute(args, ctx) {
       const fresh = (await ctx.database.db.select().from(mcpServers).where(eq(mcpServers.id, server.id)).limit(1))[0] ?? server;
       const r = await withClient(ctx.database, ctx.encKey, ctx.fetch, fresh, (c) => c.callTool(tool.name, args ?? {}), { signal: ctx.signal, timeoutMs: 50_000 });
-      const out = toolResultText(r);
-      if (out.isError) throw new Error(out.text || "MCP 工具回報錯誤");
-      return out.text || "（MCP 工具沒有回傳內容）";
+      const out = toolResultText(r, ctx.locale);
+      if (out.isError) throw new Error(out.text || pt(ctx.locale, "prompt.mcp.service.theMcpToolReportedAn"));
+      return out.text || pt(ctx.locale, "prompt.mcp.service.theMcpToolReturnedNo");
     },
   };
 }
 
-export async function buildMcpTools(database: Database, projectId: string | null): Promise<Tool[]> {
-  return (await availableMcp(database, projectId)).map(({ server, tool }) => mcpTool(server, tool));
+export async function buildMcpTools(database: Database, projectId: string | null, locale?: Locale): Promise<Tool[]> {
+  return (await availableMcp(database, projectId)).map(({ server, tool }) => mcpTool(server, tool, locale));
 }
 
 /** Risk of MCP tools by model-facing name (approval cards). */

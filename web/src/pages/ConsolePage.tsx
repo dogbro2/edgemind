@@ -18,25 +18,26 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Markdown } from "@/components/chat/Parts";
 import { api } from "@/lib/api";
 import { modelLabel, useWorkspace } from "@/lib/workspace";
+import { getLocale, t, translateText } from "@/i18n";
 
-const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString("zh-TW", { hour12: false }) : "—");
+const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString(getLocale(), { hour12: false }) : "—");
 const TASK_STATUS: Record<string, { label: string; variant: "default" | "secondary" | "destructive" | "outline" }> = {
-  queued: { label: "排隊中", variant: "secondary" },
-  running: { label: "執行中", variant: "default" },
-  waiting_approval: { label: "等待批准", variant: "outline" },
-  done: { label: "完成", variant: "secondary" },
-  failed: { label: "失敗", variant: "destructive" },
-  cancelled: { label: "已取消", variant: "secondary" },
+  queued: { label: t("console.queued"), variant: "secondary" },
+  running: { label: t("common.running"), variant: "default" },
+  waiting_approval: { label: t("common.awaitingApproval"), variant: "outline" },
+  done: { label: t("common.done"), variant: "secondary" },
+  failed: { label: t("common.failed"), variant: "destructive" },
+  cancelled: { label: t("common.cancelled"), variant: "secondary" },
 };
 const STATE: Record<string, { label: string; dot: string }> = {
-  idle: { label: "閒置", dot: "bg-muted-foreground/40" },
-  busy: { label: "工作中", dot: "bg-emerald-500 animate-pulse" },
-  waiting_approval: { label: "等待批准", dot: "bg-amber-500" },
+  idle: { label: t("console.idle"), dot: "bg-muted-foreground/40" },
+  busy: { label: t("console.working"), dot: "bg-emerald-500 animate-pulse" },
+  waiting_approval: { label: t("common.awaitingApproval"), dot: "bg-amber-500" },
 };
 /** Remote agents: any A2A agent (another EdgeMind deployment included), or another EdgeMind through its legacy Agent API. */
 const REMOTE_ENABLED = true;
 type RemoteProtocolChoice = "auto" | "a2a" | "edgemind";
-const PROTOCOL_LABEL: Record<RemoteProtocolChoice, string> = { auto: "自動", a2a: "A2A", edgemind: "EdgeMind Agent API" };
+const PROTOCOL_LABEL: Record<RemoteProtocolChoice, string> = { auto: t("console.auto"), a2a: "A2A", edgemind: "EdgeMind Agent API" };
 interface DiscoverDTO {
   cardUrl: string;
   card: { name: string; description: string; version: string; provider: string | null; skills: { id: string; name: string; description: string }[]; streaming: boolean };
@@ -44,7 +45,7 @@ interface DiscoverDTO {
   auth: { type: "none" | "bearer" | "apiKey"; name?: string; in?: string };
   authNote: string | null;
 }
-const AUTH_LABEL: Record<string, string> = { none: "不需要認證", bearer: "Bearer token", apiKey: "API Key" };
+const AUTH_LABEL: Record<string, string> = { none: t("console.noAuthentication"), bearer: "Bearer token", apiKey: "API Key" };
 const TextArea = (p: React.TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea {...p} className={`w-full rounded-md border bg-background px-3 py-2 text-sm ${p.className ?? ""}`} />;
 
 /** Agents are needed by every tab: one shared loader. */
@@ -62,16 +63,16 @@ export function ConsolePage() {
   return (
     <div className="mx-auto w-full max-w-6xl space-y-4 p-4 md:p-6">
       <div className="flex items-center justify-between gap-2">
-        <h1 className="flex items-center gap-2 text-xl font-semibold"><LayoutDashboard className="h-5 w-5" /> 主控臺</h1>
+        <h1 className="flex items-center gap-2 text-xl font-semibold"><LayoutDashboard className="h-5 w-5" /> {t("common.console")}</h1>
       </div>
       <p className="text-sm text-muted-foreground">
-        把多個 Agent 集中管理：每個 Agent 綁定一個專案（沿用它的指示、模型、工具、知識庫與記憶）。可以直接派發任務、讓 Agent 互相派工（agent_delegate 工具），或把它們拉進群組一起討論。
+        {t("console.manageSeveralAgentsInOne")}
       </p>
       <Tabs value={tab} onValueChange={(v) => setParams((p) => { p.set("tab", v); return p; }, { replace: true })}>
         <TabsList>
-          <TabsTrigger value="overview"><LayoutDashboard className="mr-1 h-4 w-4" />總覽</TabsTrigger>
-          <TabsTrigger value="tasks"><ListTodo className="mr-1 h-4 w-4" />任務</TabsTrigger>
-          <TabsTrigger value="groups"><MessagesSquare className="mr-1 h-4 w-4" />群組</TabsTrigger>
+          <TabsTrigger value="overview"><LayoutDashboard className="mr-1 h-4 w-4" />{t("console.overview")}</TabsTrigger>
+          <TabsTrigger value="tasks"><ListTodo className="mr-1 h-4 w-4" />{t("console.tasks")}</TabsTrigger>
+          <TabsTrigger value="groups"><MessagesSquare className="mr-1 h-4 w-4" />{t("console.groups")}</TabsTrigger>
           <TabsTrigger value="agents"><Bot className="mr-1 h-4 w-4" />Agent</TabsTrigger>
         </TabsList>
         <TabsContent value="overview"><OverviewTab agents={agents} /></TabsContent>
@@ -83,7 +84,7 @@ export function ConsolePage() {
   );
 }
 
-const AgentChip = ({ a }: { a: AgentDTO | undefined }) => (a ? <span className="inline-flex items-center gap-1"><span>{a.avatar}</span><span className="font-medium">{a.name}</span></span> : <span className="text-muted-foreground">（已刪除）</span>);
+const AgentChip = ({ a }: { a: AgentDTO | undefined }) => (a ? <span className="inline-flex items-center gap-1"><span>{a.avatar}</span><span className="font-medium">{a.name}</span></span> : <span className="text-muted-foreground">{t("console.deleted")}</span>);
 
 // ------------------------------------------------------------------ overview
 
@@ -100,13 +101,13 @@ function OverviewTab({ agents }: { agents: AgentDTO[] }) {
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-        {[["排隊中", o.counts.queued], ["執行中", o.counts.running], ["等待批准", o.counts.waitingApproval], ["今日完成", o.counts.doneToday], ["今日失敗", o.counts.failedToday]].map(([k, v]) => (
+        {[[t("console.queued"), o.counts.queued], [t("common.running"), o.counts.running], [t("common.awaitingApproval"), o.counts.waitingApproval], [t("console.doneToday"), o.counts.doneToday], [t("console.failedToday"), o.counts.failedToday]].map(([k, v]) => (
           <Card key={k as string}><CardContent className="p-3"><div className="text-xs text-muted-foreground">{k}</div><div className="text-2xl font-semibold">{v}</div></CardContent></Card>
         ))}
       </div>
 
       {!o.agents.length ? (
-        <Card><CardContent className="p-6 text-sm text-muted-foreground">還沒有 Agent。到「Agent」分頁新增，例如「研究員」綁定研究專案、「寫手」綁定寫作專案。</CardContent></Card>
+        <Card><CardContent className="p-6 text-sm text-muted-foreground">{t("console.noAgentsYetAddOne")}</CardContent></Card>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {o.agents.map((a) => (
@@ -114,17 +115,17 @@ function OverviewTab({ agents }: { agents: AgentDTO[] }) {
               <CardHeader className="p-4 pb-2">
                 <CardTitle className="flex items-center gap-2 text-base">
                   <span className="text-xl">{a.avatar}</span>{a.name}
-                  {a.kind === "remote" && <Badge variant="outline">遠端</Badge>}
-                  <span className="ml-auto flex items-center gap-1.5 text-xs font-normal text-muted-foreground"><span className={`h-2 w-2 rounded-full ${STATE[a.state].dot}`} />{a.enabled ? STATE[a.state].label : "已停用"}</span>
+                  {a.kind === "remote" && <Badge variant="outline">{t("console.remote")}</Badge>}
+                  <span className="ml-auto flex items-center gap-1.5 text-xs font-normal text-muted-foreground"><span className={`h-2 w-2 rounded-full ${STATE[a.state].dot}`} />{a.enabled ? STATE[a.state].label : t("common.disabled")}</span>
                 </CardTitle>
-                <CardDescription className="line-clamp-2">{a.description || "（未填寫角色）"}</CardDescription>
+                <CardDescription className="line-clamp-2">{a.description || t("console.noRoleDescription")}</CardDescription>
               </CardHeader>
               <CardContent className="flex flex-wrap gap-x-4 gap-y-1 p-4 pt-0 text-xs text-muted-foreground">
-                <span>執行中 {a.runningTasks}</span>
-                <span>排隊 {a.queuedTasks}</span>
-                {a.pendingApprovals > 0 && <span className="text-amber-600">待批准 {a.pendingApprovals}</span>}
-                <span>今日 ${a.costToday.toFixed(4)}</span>
-                <span>最近 {fmt(a.lastActivityAt)}</span>
+                <span>{t("console.running", { runningTasks: a.runningTasks })}</span>
+                <span>{t("console.queued2", { queuedTasks: a.queuedTasks })}</span>
+                {a.pendingApprovals > 0 && <span className="text-amber-600">{t("console.pendingApproval", { pendingApprovals: a.pendingApprovals })}</span>}
+                <span>{t("console.today", { v: a.costToday.toFixed(4) })}</span>
+                <span>{t("console.lastActive", { v: fmt(a.lastActivityAt) })}</span>
               </CardContent>
             </Card>
           ))}
@@ -132,26 +133,26 @@ function OverviewTab({ agents }: { agents: AgentDTO[] }) {
       )}
 
       <Card>
-        <CardHeader className="p-4 pb-2"><CardTitle className="flex items-center gap-2 text-base"><Inbox className="h-4 w-4" />批准收件匣<Badge variant="secondary">{o.inbox.length}</Badge></CardTitle>
-          <CardDescription>所有 Agent 與對話中等待你決定的工具呼叫與提問，集中在這裡處理。</CardDescription></CardHeader>
+        <CardHeader className="p-4 pb-2"><CardTitle className="flex items-center gap-2 text-base"><Inbox className="h-4 w-4" />{t("console.approvalInbox")}<Badge variant="secondary">{o.inbox.length}</Badge></CardTitle>
+          <CardDescription>{t("console.toolCallsAndQuestionsWaiting")}</CardDescription></CardHeader>
         <CardContent className="p-0">
-          {!o.inbox.length ? <p className="px-4 pb-4 text-sm text-muted-foreground">沒有待處理的項目。</p> : (
+          {!o.inbox.length ? <p className="px-4 pb-4 text-sm text-muted-foreground">{t("console.nothingPending")}</p> : (
             <ul className="divide-y">{o.inbox.map((i) => <InboxRow key={i.id} item={i} agent={i.agentId ? byId.get(i.agentId) ?? agents.find((a) => a.id === i.agentId) : undefined} onDone={load} />)}</ul>
           )}
         </CardContent>
       </Card>
 
       <Card>
-        <CardHeader className="p-4 pb-2"><CardTitle className="text-base">最近活動</CardTitle></CardHeader>
+        <CardHeader className="p-4 pb-2"><CardTitle className="text-base">{t("console.recentActivity")}</CardTitle></CardHeader>
         <CardContent className="p-0">
-          {!o.activity.length ? <p className="px-4 pb-4 text-sm text-muted-foreground">還沒有活動。</p> : (
+          {!o.activity.length ? <p className="px-4 pb-4 text-sm text-muted-foreground">{t("console.noActivityYet")}</p> : (
             <ul className="divide-y text-sm">
               {o.activity.map((a, i) => (
                 <li key={i} className="flex items-center gap-2 px-4 py-2">
                   <span className="w-36 shrink-0 text-xs text-muted-foreground">{fmt(a.at)}</span>
                   <AgentChip a={a.agentId ? byId.get(a.agentId) : undefined} />
                   <span className="min-w-0 flex-1 truncate">{a.text}</span>
-                  {a.link && <Link to={a.link} className="text-xs underline">開啟</Link>}
+                  {a.link && <Link to={a.link} className="text-xs underline">{t("console.open")}</Link>}
                 </li>
               ))}
             </ul>
@@ -196,28 +197,28 @@ function InboxRow({ item, agent, onDone }: { item: InboxItemDTO; agent?: AgentDT
   return (
     <li className="space-y-2 px-4 py-3">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        {agent ? <AgentChip a={agent} /> : <span className="text-muted-foreground">一般對話</span>}
-        <Badge variant="outline">{item.kind === "question" ? "提問" : item.toolName}</Badge>
+        {agent ? <AgentChip a={agent} /> : <span className="text-muted-foreground">{t("console.regularConversation")}</span>}
+        <Badge variant="outline">{item.kind === "question" ? t("console.question") : item.toolName}</Badge>
         {item.kind !== "question" && <Badge variant={item.risk === "dangerous" ? "destructive" : "secondary"}>{item.risk}</Badge>}
-        <span className="text-xs text-muted-foreground">{item.source === "task" ? "任務" : item.source === "group" ? "群組" : ""} · {fmt(item.createdAt)}</span>
-        {item.remote ? <span className="ml-auto text-xs text-muted-foreground">遠端（A2A）</span> : <Link className="ml-auto text-xs underline" to={`/c/${item.conversationId}`}>{item.conversationTitle ?? "開啟對話"}</Link>}
+        <span className="text-xs text-muted-foreground">{item.source === "task" ? t("console.tasks") : item.source === "group" ? t("console.groups") : ""} · {fmt(item.createdAt)}</span>
+        {item.remote ? <span className="ml-auto text-xs text-muted-foreground">{t("console.remoteA2a")}</span> : <Link className="ml-auto text-xs underline" to={`/c/${item.conversationId}`}>{item.conversationTitle ?? t("common.openConversation")}</Link>}
       </div>
       <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 text-xs">{args}</pre>
       {item.kind === "client" ? (
-        <p className="text-xs text-muted-foreground">瀏覽器端工具，請開啟對話執行。</p>
+        <p className="text-xs text-muted-foreground">{t("console.browserSideToolOpenThe")}</p>
       ) : !inline ? (
-        <p className="text-xs text-muted-foreground">這是一般對話的執行，請到對話中處理。</p>
+        <p className="text-xs text-muted-foreground">{t("console.thisRunBelongsToA")}</p>
       ) : item.kind === "question" ? (
         <div className="flex gap-2">
-          <Input value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder="輸入回答" disabled={busy} />
-          <Button size="sm" onClick={reply} disabled={busy || !answer.trim()}><Send /> 回答</Button>
-          <Button size="sm" variant="outline" onClick={() => decide("deny")} disabled={busy}>略過</Button>
+          <Input value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder={t("console.typeAnAnswer")} disabled={busy} />
+          <Button size="sm" onClick={reply} disabled={busy || !answer.trim()}><Send /> {t("common.answer")}</Button>
+          <Button size="sm" variant="outline" onClick={() => decide("deny")} disabled={busy}>{t("common.skip")}</Button>
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" onClick={() => decide("allow_once")} disabled={busy}><Check /> 本次允許</Button>
-          <Button size="sm" variant="outline" onClick={() => decide("allow_conversation")} disabled={busy}>此對話一直允許</Button>
-          <Button size="sm" variant="outline" className="text-destructive" onClick={() => decide("deny")} disabled={busy}><X /> 拒絕</Button>
+          <Button size="sm" onClick={() => decide("allow_once")} disabled={busy}><Check /> {t("console.allowOnce")}</Button>
+          <Button size="sm" variant="outline" onClick={() => decide("allow_conversation")} disabled={busy}>{t("console.alwaysAllowInThisConversation")}</Button>
+          <Button size="sm" variant="outline" className="text-destructive" onClick={() => decide("deny")} disabled={busy}><X /> {t("common.deny")}</Button>
         </div>
       )}
     </li>
@@ -239,12 +240,12 @@ function TasksTab({ agents }: { agents: AgentDTO[] }) {
     return () => clearInterval(t);
   }, [load]);
   const titleOf = (id: string) => tasks?.find((t) => t.id === id)?.title ?? id.slice(0, 8);
-  async function act(t: AgentTaskDTO, action: "cancel" | "retry" | "delete") {
+  async function act(task: AgentTaskDTO, action: "cancel" | "retry" | "delete") {
     try {
       if (action === "delete") {
-        if (!window.confirm(`刪除任務「${t.title}」？`)) return;
-        await api(`/agent-tasks/${t.id}`, { method: "DELETE" });
-      } else await api(`/agent-tasks/${t.id}/${action}`, { method: "POST", body: {} });
+        if (!window.confirm(t("console.deleteTask", { title: task.title }))) return;
+        await api(`/agent-tasks/${task.id}`, { method: "DELETE" });
+      } else await api(`/agent-tasks/${task.id}/${action}`, { method: "POST", body: {} });
       load();
     } catch (e) {
       toast.error((e as Error).message);
@@ -254,45 +255,45 @@ function TasksTab({ agents }: { agents: AgentDTO[] }) {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <NativeSelect className="w-44" value={filter} onChange={(e) => setFilter(e.target.value)}>
-          <option value="">全部狀態</option>
-          <option value="queued,running,waiting_approval">進行中</option>
-          <option value="waiting_approval">等待批准</option>
-          <option value="done">完成</option>
-          <option value="failed,cancelled">失敗／取消</option>
+          <option value="">{t("console.allStatuses")}</option>
+          <option value="queued,running,waiting_approval">{t("console.inProgress")}</option>
+          <option value="waiting_approval">{t("common.awaitingApproval")}</option>
+          <option value="done">{t("common.done")}</option>
+          <option value="failed,cancelled">{t("console.failedCancelled")}</option>
         </NativeSelect>
-        <Button size="sm" variant="ghost" onClick={load}><RefreshCw /> 重新整理</Button>
-        <Button size="sm" className="ml-auto" onClick={() => setOpen(true)} disabled={!agents.length}><Plus /> 派發任務</Button>
+        <Button size="sm" variant="ghost" onClick={load}><RefreshCw /> {t("common.refresh")}</Button>
+        <Button size="sm" className="ml-auto" onClick={() => setOpen(true)} disabled={!agents.length}><Plus /> {t("console.dispatchTask")}</Button>
       </div>
       <Card>
         <CardContent className="p-0">
           {!tasks ? <div className="p-6"><Loader2 className="h-4 w-4 animate-spin" /></div> : !tasks.length ? (
-            <p className="p-6 text-sm text-muted-foreground">沒有任務。用「派發任務」指派給某個 Agent，或在對話中請 Agent 用 agent_delegate 分派。</p>
+            <p className="p-6 text-sm text-muted-foreground">{t("console.noTasksUseDispatchTask")}</p>
           ) : (
             <ul className="divide-y">
-              {tasks.map((t) => (
-                <li key={t.id} className="space-y-2 p-4">
+              {tasks.map((task) => (
+                <li key={task.id} className="space-y-2 p-4">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant={TASK_STATUS[t.status].variant}>{TASK_STATUS[t.status].label}</Badge>
-                    <button className="min-w-0 flex-1 truncate text-left font-medium hover:underline" onClick={() => setExpanded(expanded === t.id ? null : t.id)}>{t.title}</button>
-                    <AgentChip a={byId.get(t.agentId)} />
-                    {t.origin === "agent" && <Badge variant="outline">Agent 派發</Badge>}
-                    {t.conversationId && <Link to={`/c/${t.conversationId}`} title="開啟執行對話" className="text-muted-foreground hover:text-foreground"><ExternalLink className="h-4 w-4" /></Link>}
-                    {!AGENT_TASK_TERMINAL.includes(t.status) && <Button size="sm" variant="ghost" onClick={() => act(t, "cancel")}><Square /> 取消</Button>}
-                    {(t.status === "failed" || t.status === "cancelled") && <Button size="sm" variant="ghost" onClick={() => act(t, "retry")}><RotateCcw /> 重試</Button>}
-                    {AGENT_TASK_TERMINAL.includes(t.status) && <Button size="icon" variant="ghost" className="text-destructive" aria-label="刪除" onClick={() => act(t, "delete")}><Trash2 /></Button>}
+                    <Badge variant={TASK_STATUS[task.status].variant}>{TASK_STATUS[task.status].label}</Badge>
+                    <button className="min-w-0 flex-1 truncate text-left font-medium hover:underline" onClick={() => setExpanded(expanded === task.id ? null : task.id)}>{task.title}</button>
+                    <AgentChip a={byId.get(task.agentId)} />
+                    {task.origin === "agent" && <Badge variant="outline">{t("console.dispatchedByAgent")}</Badge>}
+                    {task.conversationId && <Link to={`/c/${task.conversationId}`} title={t("console.openRunConversation")} className="text-muted-foreground hover:text-foreground"><ExternalLink className="h-4 w-4" /></Link>}
+                    {!AGENT_TASK_TERMINAL.includes(task.status) && <Button size="sm" variant="ghost" onClick={() => act(task, "cancel")}><Square /> {t("common.cancel")}</Button>}
+                    {(task.status === "failed" || task.status === "cancelled") && <Button size="sm" variant="ghost" onClick={() => act(task, "retry")}><RotateCcw /> {t("common.retry")}</Button>}
+                    {AGENT_TASK_TERMINAL.includes(task.status) && <Button size="icon" variant="ghost" className="text-destructive" aria-label={t("common.delete")} onClick={() => act(task, "delete")}><Trash2 /></Button>}
                   </div>
                   <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
-                    <span>建立 {fmt(t.createdAt)}</span>
-                    {t.startedAt && <span>開始 {fmt(t.startedAt)}</span>}
-                    {t.finishedAt && <span>結束 {fmt(t.finishedAt)}</span>}
-                    {t.dependsOn.length > 0 && <span>等待：{t.dependsOn.map(titleOf).join("、")}</span>}
-                    {t.error && <span className="text-destructive">{t.error}</span>}
+                    <span>{t("console.created", { v: fmt(task.createdAt) })}</span>
+                    {task.startedAt && <span>{t("console.started", { v: fmt(task.startedAt) })}</span>}
+                    {task.finishedAt && <span>{t("console.finished", { v: fmt(task.finishedAt) })}</span>}
+                    {task.dependsOn.length > 0 && <span>{t("console.waitingFor", { v: task.dependsOn.map(titleOf).join(t("common.listSeparator")) })}</span>}
+                    {task.error && <span className="text-destructive">{translateText(task.error)}</span>}
                   </div>
-                  {expanded === t.id && (
+                  {expanded === task.id && (
                     <div className="space-y-2 rounded-md border p-3 text-sm">
-                      <div className="text-xs font-medium text-muted-foreground">任務內容</div>
-                      <div className="whitespace-pre-wrap">{t.prompt}</div>
-                      {t.result && <><div className="text-xs font-medium text-muted-foreground">結果</div><Markdown text={t.result} /></>}
+                      <div className="text-xs font-medium text-muted-foreground">{t("console.task")}</div>
+                      <div className="whitespace-pre-wrap">{task.prompt}</div>
+                      {task.result && <><div className="text-xs font-medium text-muted-foreground">{t("common.result")}</div><Markdown text={task.result} /></>}
                     </div>
                   )}
                 </li>
@@ -322,7 +323,7 @@ function TaskDialog({ open, onOpenChange, agents, tasks, onSaved }: { open: bool
     setSaving(true);
     try {
       await api("/agent-tasks", { method: "POST", body: { agentId, title, prompt, dependsOn: deps, priority } });
-      toast.success("已派發");
+      toast.success(t("console.dispatched"));
       onOpenChange(false);
       onSaved();
     } catch (err) {
@@ -335,15 +336,15 @@ function TaskDialog({ open, onOpenChange, agents, tasks, onSaved }: { open: bool
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
         <form onSubmit={submit} className="space-y-3">
-          <DialogHeader><DialogTitle>派發任務</DialogTitle><DialogDescription>任務在背景以該 Agent 的專案設定執行；需要批准的工具會出現在總覽的批准收件匣。</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>{t("console.dispatchTask")}</DialogTitle><DialogDescription>{t("console.theTaskRunsInThe")}</DialogDescription></DialogHeader>
           <div className="space-y-1"><Label>Agent</Label>
             <NativeSelect value={agentId} onChange={(e) => setAgentId(e.target.value)} required>
-              {agents.map((a) => <option key={a.id} value={a.id} disabled={!a.enabled}>{a.avatar} {a.name}{a.enabled ? "" : "（停用）"}</option>)}
+              {agents.map((a) => <option key={a.id} value={a.id} disabled={!a.enabled}>{a.avatar} {a.name}{a.enabled ? "" : t("console.disabled")}</option>)}
             </NativeSelect></div>
-          <div className="space-y-1"><Label>標題</Label><Input aria-label="標題" value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} /></div>
-          <div className="space-y-1"><Label>任務內容（需完整自足）</Label><TextArea aria-label="任務內容" rows={6} value={prompt} onChange={(e) => setPrompt(e.target.value)} required /></div>
+          <div className="space-y-1"><Label>{t("console.title")}</Label><Input aria-label={t("console.title")} value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} /></div>
+          <div className="space-y-1"><Label>{t("console.taskMustBeSelfContained")}</Label><TextArea aria-label={t("console.task")} rows={6} value={prompt} onChange={(e) => setPrompt(e.target.value)} required /></div>
           {candidates.length > 0 && (
-            <div className="space-y-1"><Label>等這些任務完成後再開始（結果會交給它）</Label>
+            <div className="space-y-1"><Label>{t("console.startAfterTheseTasksFinish")}</Label>
               <div className="max-h-32 space-y-1 overflow-auto rounded-md border p-2 text-sm">
                 {candidates.map((t) => (
                   <label key={t.id} className="flex items-center gap-2">
@@ -353,8 +354,8 @@ function TaskDialog({ open, onOpenChange, agents, tasks, onSaved }: { open: bool
                 ))}
               </div></div>
           )}
-          <div className="space-y-1"><Label>優先序（越大越先）</Label><Input type="number" value={priority} onChange={(e) => setPriority(Number(e.target.value) || 0)} min={-100} max={100} /></div>
-          <DialogFooter><Button type="submit" disabled={saving || !agentId}>{saving && <Loader2 className="animate-spin" />}派發</Button></DialogFooter>
+          <div className="space-y-1"><Label>{t("console.priorityHigherRunsFirst")}</Label><Input type="number" value={priority} onChange={(e) => setPriority(Number(e.target.value) || 0)} min={-100} max={100} /></div>
+          <DialogFooter><Button type="submit" disabled={saving || !agentId}>{saving && <Loader2 className="animate-spin" />}{t("console.dispatch")}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
@@ -377,8 +378,8 @@ function GroupsTab({ agents }: { agents: AgentDTO[] }) {
     <div className="grid gap-3 md:grid-cols-[240px_1fr]">
       <Card className="h-fit">
         <CardContent className="space-y-1 p-2">
-          <Button size="sm" className="w-full" onClick={() => { setEditing(null); setOpen(true); }} disabled={!agents.length}><Plus /> 新群組</Button>
-          {!groups ? <Loader2 className="m-2 h-4 w-4 animate-spin" /> : !groups.length ? <p className="p-2 text-xs text-muted-foreground">還沒有群組。</p> : groups.map((g) => (
+          <Button size="sm" className="w-full" onClick={() => { setEditing(null); setOpen(true); }} disabled={!agents.length}><Plus /> {t("console.newGroup")}</Button>
+          {!groups ? <Loader2 className="m-2 h-4 w-4 animate-spin" /> : !groups.length ? <p className="p-2 text-xs text-muted-foreground">{t("console.noGroupsYet")}</p> : groups.map((g) => (
             <button key={g.id} onClick={() => select(g.id)} className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent ${g.id === selected ? "bg-accent" : ""}`}>
               <MessagesSquare className="h-4 w-4 shrink-0" /><span className="min-w-0 flex-1 truncate">{g.title}</span>
               {g.active && <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />}
@@ -389,7 +390,7 @@ function GroupsTab({ agents }: { agents: AgentDTO[] }) {
       {current ? (
         <GroupView key={current.id} group={current} agents={agents} onEdit={() => { setEditing(current); setOpen(true); }} onDeleted={() => { select(null); load(); }} onChanged={load} />
       ) : (
-        <Card><CardContent className="p-6 text-sm text-muted-foreground">選一個群組，或建立新群組。群組中用 @名稱 點名，Agent 之間也能互相點名接手。</CardContent></Card>
+        <Card><CardContent className="p-6 text-sm text-muted-foreground">{t("console.pickAGroupOrCreate")}</CardContent></Card>
       )}
       <GroupDialog open={open} onOpenChange={setOpen} group={editing} agents={agents} onSaved={(g) => { load(); select(g.id); }} />
     </div>
@@ -431,7 +432,7 @@ function GroupView({ group, agents, onEdit, onDeleted, onChanged }: { group: Gro
     try { setSt(await api<GroupStateDTO>(`/groups/${group.id}/stop`, { method: "POST", body: {} })); } catch (e) { toast.error((e as Error).message); }
   }
   async function remove() {
-    if (!window.confirm(`刪除群組「${group.title}」？群組訊息會刪除，各 Agent 的執行紀錄保留。`)) return;
+    if (!window.confirm(t("console.deleteGroupGroupMessagesAre", { title: group.title }))) return;
     try { await api(`/groups/${group.id}`, { method: "DELETE" }); onDeleted(); } catch (e) { toast.error((e as Error).message); }
   }
   const speaking = st?.turn?.status === "active" ? st.turn.currentAgentId : null;
@@ -440,14 +441,14 @@ function GroupView({ group, agents, onEdit, onDeleted, onChanged }: { group: Gro
       <CardHeader className="flex-row items-center gap-2 space-y-0 border-b p-3">
         <div className="min-w-0 flex-1">
           <CardTitle className="truncate text-base">{group.title}</CardTitle>
-          <CardDescription className="truncate text-xs">{members.map((m) => `${m.avatar}${m.name}`).join("、")} · {GROUP_MODE_LABELS[group.mode]} · 每輪最多 {group.maxTurns} 次發言</CardDescription>
+          <CardDescription className="truncate text-xs">{t("console.upToTurnsPerRound", { v: members.map((m) => `${m.avatar}${m.name}`).join(t("common.listSeparator")), v2: translateText(GROUP_MODE_LABELS[group.mode]), maxTurns: group.maxTurns })}</CardDescription>
         </div>
-        {active && <Button size="sm" variant="outline" onClick={stop}><Square /> 停止</Button>}
-        <Button size="icon" variant="ghost" aria-label="編輯" onClick={onEdit}><Pencil /></Button>
-        <Button size="icon" variant="ghost" aria-label="刪除" className="text-destructive" onClick={remove}><Trash2 /></Button>
+        {active && <Button size="sm" variant="outline" onClick={stop}><Square /> {t("common.stop")}</Button>}
+        <Button size="icon" variant="ghost" aria-label={t("common.edit")} onClick={onEdit}><Pencil /></Button>
+        <Button size="icon" variant="ghost" aria-label={t("common.delete")} className="text-destructive" onClick={remove}><Trash2 /></Button>
       </CardHeader>
       <CardContent className="flex-1 space-y-3 overflow-auto p-3" style={{ maxHeight: "60vh" }}>
-        {!st ? <Loader2 className="h-4 w-4 animate-spin" /> : !st.messages.length ? <p className="text-sm text-muted-foreground">發第一則訊息吧。用 @名稱 指定誰回答。</p> : st.messages.map((m) => {
+        {!st ? <Loader2 className="h-4 w-4 animate-spin" /> : !st.messages.length ? <p className="text-sm text-muted-foreground">{t("console.sendTheFirstMessageUse")}</p> : st.messages.map((m) => {
           const a = m.agentId ? byId.get(m.agentId) : undefined;
           if (m.senderType === "system") return <div key={m.id} className="text-center text-xs text-muted-foreground">{m.text}</div>;
           const mine = m.senderType === "user";
@@ -457,7 +458,7 @@ function GroupView({ group, agents, onEdit, onDeleted, onChanged }: { group: Gro
                 {!mine && (
                   <div className="mb-1 flex items-center gap-2 text-xs font-medium">
                     <AgentChip a={a} />
-                    {m.conversationId && <Link to={`/c/${m.conversationId}`} className="text-muted-foreground underline">過程</Link>}
+                    {m.conversationId && <Link to={`/c/${m.conversationId}`} className="text-muted-foreground underline">{t("console.trace")}</Link>}
                   </div>
                 )}
                 {mine ? <div className="whitespace-pre-wrap">{m.text}</div> : <Markdown text={m.text} />}
@@ -465,8 +466,8 @@ function GroupView({ group, agents, onEdit, onDeleted, onChanged }: { group: Gro
             </div>
           );
         })}
-        {speaking && <div className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" /><AgentChip a={byId.get(speaking)} /> 正在回覆…（{st?.turn?.turnsUsed}/{st?.turn?.maxTurns}）</div>}
-        {st?.turn?.status === "failed" && <div className="text-xs text-destructive">本輪中斷：{st.turn.error}</div>}
+        {speaking && <div className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" /><AgentChip a={byId.get(speaking)} /> {t("console.replying", { v: st?.turn?.turnsUsed, v2: st?.turn?.maxTurns })}</div>}
+        {st?.turn?.status === "failed" && <div className="text-xs text-destructive">{t("console.roundInterrupted", { error: st.turn.error })}</div>}
         <div ref={bottom} />
       </CardContent>
       <form onSubmit={send} className="space-y-2 border-t p-3">
@@ -474,7 +475,7 @@ function GroupView({ group, agents, onEdit, onDeleted, onChanged }: { group: Gro
           {members.map((m) => <Button key={m.id} type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setText((t) => `${t}${t && !t.endsWith(" ") ? " " : ""}@${m.name} `)}>@{m.name}</Button>)}
         </div>
         <div className="flex gap-2">
-          <TextArea rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder="輸入訊息（Enter 送出，Shift+Enter 換行）" disabled={sending}
+          <TextArea rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("console.typeAMessageEnterTo")} disabled={sending}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
           <Button type="submit" disabled={sending || !text.trim()}>{sending ? <Loader2 className="animate-spin" /> : <Send />}</Button>
         </div>
@@ -514,10 +515,10 @@ function GroupDialog({ open, onOpenChange, group, agents, onSaved }: { open: boo
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
         <form onSubmit={submit} className="space-y-3">
-          <DialogHeader><DialogTitle>{group ? "編輯群組" : "新群組"}</DialogTitle>
-            <DialogDescription>每位成員在自己的專案脈絡中回覆（保留它的工具與記憶），回覆會貼回群組。每輪發言上限可防止 Agent 互相點名無限循環。</DialogDescription></DialogHeader>
-          <div className="space-y-1"><Label>名稱</Label><Input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={100} /></div>
-          <div className="space-y-1"><Label>成員（依序即發言順序）</Label>
+          <DialogHeader><DialogTitle>{group ? t("console.editGroup") : t("console.newGroup")}</DialogTitle>
+            <DialogDescription>{t("console.eachMemberRepliesInIts")}</DialogDescription></DialogHeader>
+          <div className="space-y-1"><Label>{t("common.name")}</Label><Input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={100} /></div>
+          <div className="space-y-1"><Label>{t("console.membersOrderSpeakingOrder")}</Label>
             <div className="max-h-40 space-y-1 overflow-auto rounded-md border p-2 text-sm">
               {agents.map((a) => (
                 <label key={a.id} className="flex items-center gap-2">
@@ -526,12 +527,12 @@ function GroupDialog({ open, onOpenChange, group, agents, onSaved }: { open: boo
                 </label>
               ))}
             </div></div>
-          <div className="space-y-1"><Label>發言模式</Label>
+          <div className="space-y-1"><Label>{t("console.speakingMode")}</Label>
             <NativeSelect value={mode} onChange={(e) => setMode(e.target.value as GroupMode)}>
-              {(Object.keys(GROUP_MODE_LABELS) as GroupMode[]).map((m) => <option key={m} value={m}>{GROUP_MODE_LABELS[m]}</option>)}
+              {(Object.keys(GROUP_MODE_LABELS) as GroupMode[]).map((m) => <option key={m} value={m}>{translateText(GROUP_MODE_LABELS[m])}</option>)}
             </NativeSelect></div>
-          <div className="space-y-1"><Label>每則訊息最多幾次 Agent 發言</Label><Input type="number" min={1} max={20} value={maxTurns} onChange={(e) => setMaxTurns(Number(e.target.value) || 1)} /></div>
-          <DialogFooter><Button type="submit" disabled={saving || !members.length}>{saving && <Loader2 className="animate-spin" />}儲存</Button></DialogFooter>
+          <div className="space-y-1"><Label>{t("console.maxAgentTurnsPerMessage")}</Label><Input type="number" min={1} max={20} value={maxTurns} onChange={(e) => setMaxTurns(Number(e.target.value) || 1)} /></div>
+          <DialogFooter><Button type="submit" disabled={saving || !members.length}>{saving && <Loader2 className="animate-spin" />}{t("common.save")}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
@@ -548,34 +549,34 @@ function AgentsTab({ agents, reload }: { agents: AgentDTO[]; reload: () => void 
     try { await api(`/agents/${a.id}`, { method: "PATCH", body: { enabled } }); reload(); } catch (e) { toast.error((e as Error).message); }
   }
   async function remove(a: AgentDTO) {
-    if (!window.confirm(`刪除 Agent「${a.name}」？它的任務紀錄會一併刪除，對話保留。`)) return;
+    if (!window.confirm(t("console.deleteAgentItsTaskHistory", { name: a.name }))) return;
     try { await api(`/agents/${a.id}`, { method: "DELETE" }); reload(); } catch (e) { toast.error((e as Error).message); }
   }
   return (
     <div className="space-y-3">
-      <div className="flex justify-end"><Button size="sm" onClick={() => { setEditing(null); setOpen(true); }}><Plus /> 新增 Agent</Button></div>
+      <div className="flex justify-end"><Button size="sm" onClick={() => { setEditing(null); setOpen(true); }}><Plus /> {t("console.newAgent")}</Button></div>
       <Card>
         <CardContent className="p-0">
-          {!agents.length ? <p className="p-6 text-sm text-muted-foreground">還沒有 Agent。建議先為每個角色建立一個專案（設定專屬指示、工具、知識庫），再在這裡建立對應的 Agent。</p> : (
+          {!agents.length ? <p className="p-6 text-sm text-muted-foreground">{t("console.noAgentsYetFirstCreate")}</p> : (
             <ul className="divide-y">
               {agents.map((a) => (
                 <li key={a.id} className="flex flex-wrap items-center gap-3 p-4">
-                  <Switch checked={a.enabled} onCheckedChange={(v) => toggle(a, v)} aria-label="啟用" />
+                  <Switch checked={a.enabled} onCheckedChange={(v) => toggle(a, v)} aria-label={t("common.enabled")} />
                   <span className="text-2xl">{a.avatar}</span>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-medium">{a.name}</span>
-                      <Badge variant="outline">{a.kind === "remote" ? "遠端" : "本機"}</Badge>
-                      {a.kind === "local" && <Badge variant="secondary">{a.projectId ? projects.find((p) => p.id === a.projectId)?.name ?? "專案" : "未綁定專案"}</Badge>}
+                      <Badge variant="outline">{a.kind === "remote" ? t("console.remote") : t("console.local")}</Badge>
+                      {a.kind === "local" && <Badge variant="secondary">{a.projectId ? projects.find((p) => p.id === a.projectId)?.name ?? t("common.project") : t("console.noProject")}</Badge>}
                       {a.kind === "remote" && a.remoteProtocol !== "edgemind" && a.a2aInterface && <Badge variant="secondary">A2A {a.a2aInterface.version} · {a.a2aInterface.binding}</Badge>}
                       {a.kind === "remote" && a.remoteProtocol === "edgemind" && <Badge variant="secondary">EdgeMind Agent API</Badge>}
                       {a.kind === "remote" && <span className="truncate text-xs text-muted-foreground">{a.a2aCard?.name ? `${a.a2aCard.name} · ` : ""}{a.remoteUrl}</span>}
                       {a.tags.map((t) => <Badge key={t} variant="secondary">{t}</Badge>)}
                     </div>
-                    <div className="text-xs text-muted-foreground">{a.description || "（未填寫角色）"}</div>
+                    <div className="text-xs text-muted-foreground">{a.description || t("console.noRoleDescription")}</div>
                   </div>
-                  <Button variant="ghost" size="icon" aria-label="編輯" onClick={() => { setEditing(a); setOpen(true); }}><Pencil /></Button>
-                  <Button variant="ghost" size="icon" aria-label="刪除" className="text-destructive" onClick={() => remove(a)}><Trash2 /></Button>
+                  <Button variant="ghost" size="icon" aria-label={t("common.edit")} onClick={() => { setEditing(a); setOpen(true); }}><Pencil /></Button>
+                  <Button variant="ghost" size="icon" aria-label={t("common.delete")} className="text-destructive" onClick={() => remove(a)}><Trash2 /></Button>
                 </li>
               ))}
             </ul>
@@ -647,84 +648,84 @@ function AgentDialog({ open, onOpenChange, agent, onSaved }: { open: boolean; on
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] max-w-lg overflow-auto">
         <form onSubmit={submit} className="space-y-3">
-          <DialogHeader><DialogTitle>{agent ? "編輯 Agent" : "新增 Agent"}</DialogTitle>
-            <DialogDescription>本機 Agent 在這個部署裡以專案執行；遠端 Agent 是任何支援 A2A 協定的 agent（包括另一個 EdgeMind 部署），或透過舊版 EdgeMind Agent API 連線的另一個 EdgeMind 部署。</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>{agent ? t("console.editAgent") : t("console.newAgent")}</DialogTitle>
+            <DialogDescription>{t("console.aLocalAgentRunsAs")}</DialogDescription></DialogHeader>
           <div className="grid grid-cols-[72px_1fr] gap-2">
-            <div className="space-y-1"><Label>圖示</Label><Input value={f.avatar} onChange={(e) => set({ avatar: e.target.value })} maxLength={8} /></div>
-            <div className="space-y-1"><Label>名稱（群組中用 @名稱 點名）</Label><Input value={f.name} onChange={(e) => set({ name: e.target.value })} required maxLength={40} /></div>
+            <div className="space-y-1"><Label>{t("console.icon")}</Label><Input value={f.avatar} onChange={(e) => set({ avatar: e.target.value })} maxLength={8} /></div>
+            <div className="space-y-1"><Label>{t("console.nameMentionWithNameIn")}</Label><Input value={f.name} onChange={(e) => set({ name: e.target.value })} required maxLength={40} /></div>
           </div>
-          <div className="space-y-1"><Label>角色描述（其他 Agent 與主持人會看到）</Label><Input value={f.description} onChange={(e) => set({ description: e.target.value })} maxLength={500} placeholder="例如：負責查資料並附來源" /></div>
+          <div className="space-y-1"><Label>{t("console.roleDescriptionVisibleToOther")}</Label><Input value={f.description} onChange={(e) => set({ description: e.target.value })} maxLength={500} placeholder={t("console.eGLooksThingsUp")} /></div>
           {!agent && REMOTE_ENABLED && (
-            <div className="space-y-1"><Label>類型</Label>
-              <NativeSelect aria-label="類型" value={f.kind} onChange={(e) => set({ kind: e.target.value as "local" | "remote" })}>
-                <option value="local">本機（這個部署的專案）</option>
-                <option value="remote">遠端（A2A agent 或另一個 EdgeMind）</option>
+            <div className="space-y-1"><Label>{t("console.type")}</Label>
+              <NativeSelect aria-label={t("console.type")} value={f.kind} onChange={(e) => set({ kind: e.target.value as "local" | "remote" })}>
+                <option value="local">{t("console.localAProjectInThis")}</option>
+                <option value="remote">{t("console.remoteAnA2aAgentOr")}</option>
               </NativeSelect></div>
           )}
           {f.kind === "local" ? (
             <>
-              <div className="space-y-1"><Label>專案（沿用它的指示、預設模型、工具、知識庫與記憶）</Label>
+              <div className="space-y-1"><Label>{t("console.projectUsesItsInstructionsDefault")}</Label>
                 <NativeSelect value={f.projectId} onChange={(e) => set({ projectId: e.target.value })}>
-                  <option value="">不綁定專案</option>
+                  <option value="">{t("console.noProject2")}</option>
                   {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </NativeSelect></div>
               <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1"><Label>模型</Label>
+                <div className="space-y-1"><Label>{t("common.model")}</Label>
                   <NativeSelect value={f.modelId} onChange={(e) => set({ modelId: e.target.value })}>
-                    <option value="">跟隨專案／全域預設</option>
-                    {models.map((m) => <option key={m.id} value={m.id}>{modelLabel(m)}（{m.providerName}）</option>)}
+                    <option value="">{t("console.followProjectGlobalDefault")}</option>
+                    {models.map((m) => <option key={m.id} value={m.id}>{t("common.withDetail", { text: modelLabel(m), detail: m.providerName })}</option>)}
                   </NativeSelect></div>
-                <div className="space-y-1"><Label>權限模式</Label>
+                <div className="space-y-1"><Label>{t("common.permissionMode")}</Label>
                   <NativeSelect value={f.permissionMode} onChange={(e) => set({ permissionMode: e.target.value })}>
-                    <option value="">跟隨專案／全域</option>
-                    {PERMISSION_MODES.map((m) => <option key={m} value={m}>{PERMISSION_MODE_LABELS[m]}</option>)}
+                    <option value="">{t("console.followProjectGlobal")}</option>
+                    {PERMISSION_MODES.map((m) => <option key={m} value={m}>{translateText(PERMISSION_MODE_LABELS[m])}</option>)}
                   </NativeSelect></div>
               </div>
             </>
           ) : (
             <>
-              <div className="space-y-1"><Label>協定</Label>
-                <NativeSelect aria-label="協定" value={f.remoteProtocol} onChange={(e) => { set({ remoteProtocol: e.target.value as RemoteProtocolChoice }); setFound(null); }}>
+              <div className="space-y-1"><Label>{t("common.protocol")}</Label>
+                <NativeSelect aria-label={t("common.protocol")} value={f.remoteProtocol} onChange={(e) => { set({ remoteProtocol: e.target.value as RemoteProtocolChoice }); setFound(null); }}>
                   {(["auto", "a2a", "edgemind"] as const).map((p) => <option key={p} value={p}>{PROTOCOL_LABEL[p]}</option>)}
                 </NativeSelect>
                 <p className="text-xs text-muted-foreground">
-                  {f.remoteProtocol === "auto" ? "先讀取對方的 Agent Card（A2A）；讀不到時改用 EdgeMind Agent API。" : legacy ? "舊版協定，只適用於另一個 EdgeMind 部署；建議對方開啟 A2A 後改用 A2A。" : "標準 A2A 協定（1.0 與 0.3），任何實作皆可。"}
+                  {f.remoteProtocol === "auto" ? t("console.readsTheRemoteAgentCard") : legacy ? t("console.legacyProtocolOnlyForAnother") : t("console.standardA2aProtocol10")}
                 </p></div>
-              <div className="space-y-1"><Label>{legacy ? "遠端網址（對方的網站網址）" : "Agent 網址（網站網址或 Agent Card 網址）"}</Label>
+              <div className="space-y-1"><Label>{legacy ? t("console.remoteUrlTheOtherSites") : t("console.agentUrlSiteUrlOr")}</Label>
                 <div className="flex gap-2">
                   <Input value={f.remoteUrl} onChange={(e) => { set({ remoteUrl: e.target.value }); setFound(null); }} placeholder={legacy ? "https://other-edgemind.netlify.app" : "https://agent.example.com"} required />
-                  {!legacy && <Button type="button" variant="outline" onClick={readCard} disabled={reading || !f.remoteUrl.trim()}>{reading && <Loader2 className="animate-spin" />}讀取</Button>}
+                  {!legacy && <Button type="button" variant="outline" onClick={readCard} disabled={reading || !f.remoteUrl.trim()}>{reading && <Loader2 className="animate-spin" />}{t("console.read")}</Button>}
                 </div></div>
               {!legacy && found && (
                 <div className="space-y-1 rounded-md border p-2 text-xs">
                   <div className="font-medium">{found.card.name} <span className="text-muted-foreground">v{found.card.version}{found.card.provider ? ` · ${found.card.provider}` : ""}</span></div>
                   {found.card.description && <div className="text-muted-foreground">{found.card.description}</div>}
-                  <div>A2A {found.interface.version} · {found.interface.binding} · {AUTH_LABEL[found.auth.type]}{found.auth.type === "apiKey" && found.auth.name ? `（${found.auth.name}）` : ""}</div>
+                  <div>A2A {found.interface.version} · {found.interface.binding} · {AUTH_LABEL[found.auth.type]}{found.auth.type === "apiKey" && found.auth.name ? t("common.withDetail", { text: "", detail: found.auth.name }) : ""}</div>
                   {found.authNote && <div className="text-amber-600">{found.authNote}</div>}
                 </div>
               )}
               {authType !== "none" && (
-                <div className="space-y-1"><Label>{authType === "apiKey" ? "API Key" : "Token"}{agent?.remoteTokenPreview ? `（目前 ${agent.remoteTokenPreview}，留空不變）` : ""}</Label>
-                  <Input type="password" value={f.remoteToken} onChange={(e) => set({ remoteToken: e.target.value })} placeholder="對方提供的憑證（EdgeMind：對方的 設定 → A2A 產生）" autoComplete="off" required={legacy && !agent?.remoteTokenPreview} /></div>
+                <div className="space-y-1"><Label>{authType === "apiKey" ? "API Key" : "Token"}{agent?.remoteTokenPreview ? t("console.currentlyLeaveEmptyToKeep", { remoteTokenPreview: agent.remoteTokenPreview }) : ""}</Label>
+                  <Input type="password" value={f.remoteToken} onChange={(e) => set({ remoteToken: e.target.value })} placeholder={t("console.credentialFromTheOtherSide")} autoComplete="off" required={legacy && !agent?.remoteTokenPreview} /></div>
               )}
               {legacy && (
-                <div className="space-y-1"><Label>對方的專案 ID（選填）</Label><Input value={f.remoteProjectId} onChange={(e) => set({ remoteProjectId: e.target.value })} /></div>
+                <div className="space-y-1"><Label>{t("console.remoteProjectIdOptional")}</Label><Input value={f.remoteProjectId} onChange={(e) => set({ remoteProjectId: e.target.value })} /></div>
               )}
               {skills.length > 0 && (
                 <div className="space-y-1"><Label>Skill</Label>
                   <NativeSelect value={f.a2aSkill} onChange={(e) => set({ a2aSkill: e.target.value })}>
-                    <option value="">由對方決定</option>
+                    <option value="">{t("console.decidedByTheRemoteSide")}</option>
                     {skills.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
                   </NativeSelect></div>
               )}
             </>
           )}
-          <div className="space-y-1"><Label>額外角色指示（附加在每個任務與群組發言前）</Label><TextArea rows={3} value={f.instructions} onChange={(e) => set({ instructions: e.target.value })} /></div>
+          <div className="space-y-1"><Label>{t("console.extraRoleInstructionsPrependedTo")}</Label><TextArea rows={3} value={f.instructions} onChange={(e) => set({ instructions: e.target.value })} /></div>
           <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1"><Label>同時執行任務數</Label><Input type="number" min={1} max={10} value={f.maxConcurrent} onChange={(e) => set({ maxConcurrent: Number(e.target.value) || 1 })} /></div>
-            <div className="space-y-1"><Label>標籤（逗號分隔）</Label><Input value={f.tags} onChange={(e) => set({ tags: e.target.value })} /></div>
+            <div className="space-y-1"><Label>{t("console.concurrentTasks")}</Label><Input type="number" min={1} max={10} value={f.maxConcurrent} onChange={(e) => set({ maxConcurrent: Number(e.target.value) || 1 })} /></div>
+            <div className="space-y-1"><Label>{t("console.tagsCommaSeparated")}</Label><Input value={f.tags} onChange={(e) => set({ tags: e.target.value })} /></div>
           </div>
-          <DialogFooter><Button type="submit" disabled={saving}>{saving && <Loader2 className="animate-spin" />}儲存</Button></DialogFooter>
+          <DialogFooter><Button type="submit" disabled={saving}>{saving && <Loader2 className="animate-spin" />}{t("common.save")}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

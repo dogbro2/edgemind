@@ -14,6 +14,7 @@ import type { Database } from "../db/client";
 import type { AppEnv } from "../env";
 import { S3, type Fetch } from "../storage/s3";
 import { hmacHex, timingSafeEqual } from "../lib/crypto";
+import { lmsg, type Msg } from "../i18n";
 
 export const HINT_KEY = "system/scheduler-hint.json";
 export const LAST_CHECK_KEY = "system/scheduler-last-check.json";
@@ -69,7 +70,7 @@ export async function readLastCheck(s3: S3): Promise<{ at: string; source: strin
 
 export type IdleTickResult =
   | { kind: "idle"; body: { claimed: 0; started: []; failed: []; idle: true; nextDueAt: string | null } }
-  | { kind: "unauthorized"; message?: string }
+  | { kind: "unauthorized"; message?: Msg }
   | null; // go the full (database) way
 
 /**
@@ -91,8 +92,8 @@ export async function idleTick(
   const age = now - Date.parse(hint.updatedAt);
   if (!(age >= 0 && age < HINT_MAX_AGE_MS)) return null;
   if (!req.internal) {
-    if (!hint.tokenMac) return { kind: "unauthorized", message: "尚未產生排程 token" };
-    if (!req.given || !timingSafeEqual(await cronTokenMac(env.JWT_SECRET, req.given), hint.tokenMac)) return { kind: "unauthorized", message: "token 錯誤" };
+    if (!hint.tokenMac) return { kind: "unauthorized", message: lmsg("common.noSchedulerTokenGeneratedYet") };
+    if (!req.given || !timingSafeEqual(await cronTokenMac(env.JWT_SECRET, req.given), hint.tokenMac)) return { kind: "unauthorized", message: lmsg("common.wrongToken") };
   }
   if (hint.nextDueAt !== null) {
     const due = Date.parse(hint.nextDueAt);
