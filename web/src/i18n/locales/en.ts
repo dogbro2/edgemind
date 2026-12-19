@@ -192,6 +192,7 @@ const en: Messages = {
   "backupSettings.thisCantBeUndoneType": "This can't be undone. Type “{BACKUP_REPLACE_CONFIRM}” to confirm",
   "backupSettings.toolPermissions": "Tool permissions",
   "backupSettings.typeToConfirm": "Type “{BACKUP_REPLACE_CONFIRM}” to confirm",
+  "backupSettings.untitledConversation": "Conversation",
   "backupSettings.usageLogs": "Usage logs",
   "backupSettings.version": "Version",
   "chat.background": "Background",
