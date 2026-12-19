@@ -65,7 +65,10 @@ async function parsePdf(file: File): Promise<ParsedDocument> {
   const pdfjs = await import("pdfjs-dist");
   const worker = (await import("pdfjs-dist/build/pdf.worker.min.mjs?url")).default;
   pdfjs.GlobalWorkerOptions.workerSrc = worker;
-  const pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  // Text extraction only: no annotation layer and no scripting sandbox are loaded, so a PDF's embedded JavaScript
+  // never runs here (GHSA-hq66-cqwq-w95j concerned the viewer's scripting; fixed in pdfjs-dist 6.2.108).
+  const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), enableXfa: false });
+  const pdf = await task.promise;
   const segments: ParsedDocument["segments"] = [];
   for (let i = 1; i <= pdf.numPages; i++) {
     const page = await pdf.getPage(i);
@@ -85,7 +88,7 @@ async function parsePdf(file: File): Promise<ParsedDocument> {
     if (text) segments.push({ text, page: i });
     page.cleanup();
   }
-  await pdf.destroy();
+  await task.destroy();
   if (!segments.length) throw new Error(t("kbparse.thePdfHasNoExtractable"));
   return { format: "text", segments };
 }
