@@ -2,6 +2,7 @@
 
 ## 未發布
 
+- **安全更新**：`hono` 4.13.18 → 4.13.27（GHSA-4g8q-x826-x59j、GHSA-35wx-x9pq-979x、GHSA-j3r2-rrfw-mq2r、GHSA-w7f3-43qv-6mx9、GHSA-wc4m-2pcm-27j4 等，2026-12-14 發布）；`@hono/node-server` 2.1.8 → 2.1.13（GHSA-fc93-c74h-77mv：回應串流出錯時 500 回應本文不再帶錯誤訊息，影響常駐 Node 與 Vercel 部署）。
 - **預設介面語言改為 English**：沒有選過語言的瀏覽器與部署（沒有 `X-EdgeMind-Locale` 標頭、也沒有 `ui_locale` 設定）改顯示英文，伺服器訊息、排程與 A2A 等無標頭呼叫、送給模型的提示也一樣。**既有部署若要維持正體中文**，到 Settings → Appearance → Language 選「正體中文」一次即可（同時存成部署設定，其他瀏覽器會跟著採用）。選擇正體中文時輸出與之前逐字相同。內部的來源語言仍是 zh-TW（`SOURCE_LOCALE`），與預設語言（`DEFAULT_LOCALE`）分開；`index.html` 與 PWA manifest 預設改為英文，Service Worker 快取版本升為 v2。
 - **文件**：`README.md` 改以英文為主，正體中文版移到 `README.zh-TW.md`（`README.en.md` 保留為指向新位置的短頁）。Vercel 部署文件改寫為完整指南：英文 `docs/deploy-vercel.md`、正體中文 `docs/deploy-vercel.zh-TW.md`（準備事項、與 Netlify 的差異、Neon 與函式區域、匯入設定、建置期變數、背景模式與 Deployment Protection、排程觸發、自訂網域、疑難排解）。
 - **備份 Markdown 檔名**：沒有標題的對話，英文介面匯出時檔名改為 `Conversation-…`，正體中文維持「對話」。
